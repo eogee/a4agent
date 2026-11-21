@@ -79,6 +79,9 @@ curl -s "$BASE/api/v1/devices/pc-a/job/<job_id>?wait=30"
 - PowerShell 长脚本同理：上传后 `{"cmd": "powershell -File C:\\...\\tmp\\task.ps1", "shell": "cmd"}`；`shell=powershell` 走 `-EncodedCommand` 语义，内嵌引号同样可靠。
 - 大数据文件（非脚本）同样先 put 上传、再在 exec 命令里引用该路径处理，产物用 `get` 下载回来。
 - 暂存目录恒可写（被控端 node 数据目录下 `tmp`），是这套组合的默认落点；产物清理可在 exec 里执行 `del <路径>`，或交由被控端自行管理。
+- **文件在控制端生成，不在 `cmd` 里手工拼**：脚本/JSON/任务书用编辑工具落在控制端本地（如控制端仓库的 tmp/），再 put 上传——在 `cmd` 字符串里手工内联长 JSON 或中文必翻车（GBK 控制台双重转义；实证：cmd 批处理含中文两轮解析断裂、手工内联 JSON 三次 escape 失败）。含中文的 JSON 一律由脚本文件读写（显式 UTF-8）。
+- **put 的文件名一律 ASCII**：multipart 文件名经 GBK 控制台传输会把中文写成乱码（内容字节不受影响）——用 `B52-taskbook-volB.md` 这类名字，中文标题写进文件内容。
+- **派发长任务书的可靠组合**：put 任务书（ASCII 文件名）→ `shell=powershell` 发短派发词（EncodedCommand 语义保证中文完好）→ 宿主读文件执行；派发后用**一次**截屏确认宿主已进入工作，随后只看 status 通道，不要把截屏当轮询器。
 
 ## 宏（xd macro rec/run）——控制端 CLI 能力（非 a4agent HTTP 接口）
 
@@ -89,6 +92,12 @@ curl -s "$BASE/api/v1/devices/pc-a/job/<job_id>?wait=30"
 - **录制**（`xd macro rec <输出宏文件> [--seconds <N> 默认 10，Ctrl+C 提前结束]`）：经 Windows 低级键鼠钩子（WH_MOUSE_LL/WH_KEYBOARD_LL，纯标准库 ctypes）捕获**控制端本机**键鼠；忽略注入事件（回放不会被自录进去）；钩子安装失败会明确报错。录制完成后**不自动回放**。
 
 宏文件格式、去抖/聚合阈值与示例见 CrossDevice README"宏（macro rec/run）"节与接口契约 §11。
+
+## 派发前宿主冒烟与会话级交互边界（B52 实战补充，2026-11-21）
+
+- **派正式任务书前先做宿主冒烟**：向宿主发一个 30 秒级小任务，确认它能完整跑通一轮再派真活。连通性探测（ping/node/npm/gitee/数据库）看不出**宿主自身**的阻塞项——实证：`dsh headless` 三次拉起即死于缺 LLM 供应商凭据（`MISSING_CREDENTIAL`），而连通检查全绿。冒烟失败先换宿主（如由设备所有者打开桌面端 ZCode）再派发，不要在错误宿主上反复重试。
+- **对端宿主会话没有跨设备会话 API**：控制端的会话级工具对对端宿主会话不可达（实测 `proto.sessionNotFound`）——A↔B 的会话级指令传递走「文件通道（put）＋hook 状态回读」；对 GUI 宿主的紧急注入只剩剪贴板＋键注入（脆弱，需设备所有者配合把输入框聚焦），不要把它当常规通道。
+- **两机同批先立派发锁**：B 侧开工先在暂存目录写 `driver.lock`（会话标识＋时间戳），A 派发前核对；设备所有者手动开的会话同样登记——双驱动并发做同一自举会重复装环境、并把明文凭据等草稿写进共享工作区（实证）。协议细节见 longtask-prompt skill 的「跨设备双机批」节。
 
 ## 跨设备状态汇报（B→A hook 自动上报）——查对端会话进度
 
