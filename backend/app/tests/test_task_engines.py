@@ -1,9 +1,10 @@
 """无头引擎适配层测试：探测缓存、命令矩阵与 pi 的 JSONL 产出解析。"""
 import json
+from pathlib import Path
 
 import pytest
 
-from backend.app import task_engines
+from backend.app import config_manager, task_engines
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +142,140 @@ def test_dsh_argv_carries_suppress_overlay(tmp_path, monkeypatch):
     overlay = argv[argv.index("--patch") + 1]
     assert yaml.safe_load(open(overlay, encoding="utf-8")) == [{"id": "dsh-hook", "disabled": True}]
     assert "a4agent 自动生成" in open(overlay, encoding="utf-8").read()
+
+
+def test_dsh_model_lock_uses_process_only_overlay(tmp_path, monkeypatch):
+    import yaml
+
+    home = tmp_path / ".dsh"
+    desktop = home / "profiles" / "desktop" / "cordis.patch.yml"
+    desktop.parent.mkdir(parents=True)
+    desktop.write_text(
+        json.dumps([{
+            "id": "llm-pi-ai",
+            "config": {"providers": {"dots": {
+                "apiKeyEnv": "DOTS_API_KEY",
+                "api": "openai-completions",
+                "baseURL": "https://example.invalid/v1",
+                "models": [{"id": "dots3-note-prev", "contextWindow": 512000}],
+            }}},
+        }]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config_manager, "dsh_home", lambda: home)
+    monkeypatch.setattr(config_manager, "dsh_settings_path", lambda: home / "settings.yaml")
+    monkeypatch.setattr(task_engines, "dsh_profile_patch_path",
+                        lambda: home / "profiles" / "headless" / "cordis.patch.yml")
+    monkeypatch.setattr(task_engines, "foreign_plugin_ids", lambda path=None: ["external-hook"])
+    monkeypatch.setattr(task_engines.shutil, "which", lambda name: "dsh")
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+
+    argv = task_engines.build_argv("dsh", "P", model="dots/dots3-note-prev")
+
+    patches = [argv[i + 1] for i, value in enumerate(argv[:-1]) if value == "--patch"]
+    assert len(patches) == 2
+    assert yaml.safe_load(open(patches[0], encoding="utf-8")) == [
+        {"id": "external-hook", "disabled": True},
+    ]
+    body = yaml.safe_load(Path(patches[1]).read_text(encoding="utf-8"))
+    assert body[0]["id"] == "settings"
+    assert "disabled" not in body[0]
+    assert body[0]["config"]["watch"] is False
+    settings_path = Path(body[0]["config"]["path"])
+    settings = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+    assert settings["agent-default-model"] == {"provider": "dots", "model": "dots3-note-prev"}
+    assert settings["llm-pi-ai"]["providers"]["dots"]["apiKeyEnv"] == "DOTS_API_KEY"
+    assert settings["llm-pi-ai"]["providers"]["dots"]["streamIdleTimeoutMs"] == 900000
+    assert body[1]["config"] == {"provider": "dots", "model": "dots3-note-prev"}
+    assert argv[-1] == "P"
+
+    second = task_engines.build_argv("dsh", "P", model="dots/dots3-note-prev")
+    second_patches = [Path(second[i + 1]) for i, value in enumerate(second[:-1]) if value == "--patch"]
+    second_patch = second_patches[-1]
+    assert second_patch.parent != settings_path.parent
+    task_engines.cleanup_dsh_model_overlay(second)
+    task_engines.cleanup_dsh_model_overlay(argv)
+    assert not settings_path.parent.exists()
+    assert not second_patch.parent.exists()
+
+
+def test_dsh_model_lock_preserves_settings_and_merges_provider(tmp_path, monkeypatch):
+    import yaml
+
+    home = tmp_path / ".dsh"
+    desktop = home / "profiles" / "desktop" / "cordis.patch.yml"
+    desktop.parent.mkdir(parents=True)
+    desktop.write_text(json.dumps([{
+        "id": "llm-pi-ai",
+        "config": {"providers": {"dots": {
+            "apiKeyEnv": "DOTS_API_KEY",
+            "api": "openai-completions",
+            "baseURL": "https://base.invalid/v1",
+            "models": [{"id": "dots3-note-prev", "contextWindow": 512000}],
+        }}},
+    }]), encoding="utf-8")
+    settings_path = home / "settings.yaml"
+    settings_path.write_text(json.dumps({
+        "permission": {"defaultPreset": "workspace-write"},
+        "llm-pi-ai": {"providers": {"dots": {"baseURL": "https://override.invalid/v1"}}},
+    }), encoding="utf-8")
+    monkeypatch.setattr(config_manager, "dsh_home", lambda: home)
+    monkeypatch.setattr(config_manager, "dsh_settings_path", lambda: settings_path)
+    monkeypatch.setattr(task_engines, "dsh_profile_patch_path",
+                        lambda: home / "profiles" / "headless" / "cordis.patch.yml")
+    monkeypatch.setattr(task_engines, "foreign_plugin_ids", lambda path=None: [])
+    monkeypatch.setattr(task_engines.shutil, "which", lambda name: "dsh")
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+
+    argv = task_engines.build_argv("dsh", "P", model="dots/dots3-note-prev")
+    patch_path = Path([argv[i + 1] for i, value in enumerate(argv[:-1]) if value == "--patch"][-1])
+    body = yaml.safe_load(patch_path.read_text(encoding="utf-8"))
+    generated = yaml.safe_load(Path(body[0]["config"]["path"]).read_text(encoding="utf-8"))
+    provider = generated["llm-pi-ai"]["providers"]["dots"]
+    assert generated["permission"] == {"defaultPreset": "workspace-write"}
+    assert provider["apiKeyEnv"] == "DOTS_API_KEY"
+    assert provider["baseURL"] == "https://override.invalid/v1"
+    assert provider["models"][0]["id"] == "dots3-note-prev"
+    task_engines.cleanup_dsh_model_overlay(argv)
+
+
+def test_dsh_model_lock_rejects_credential_headers(tmp_path, monkeypatch):
+    home = tmp_path / ".dsh"
+    desktop = home / "profiles" / "desktop" / "cordis.patch.yml"
+    desktop.parent.mkdir(parents=True)
+    desktop.write_text(json.dumps([{
+        "id": "llm-pi-ai",
+        "config": {"providers": {"dots": {
+            "apiKeyEnv": "DOTS_API_KEY",
+            "api": "openai-completions",
+            "baseURL": "https://example.invalid/v1",
+            "headers": {"X-API-Key": "secret-value"},
+            "models": [{"id": "dots3-note-prev"}],
+        }}},
+    }]), encoding="utf-8")
+    monkeypatch.setattr(config_manager, "dsh_home", lambda: home)
+    monkeypatch.setattr(config_manager, "dsh_settings_path", lambda: home / "settings.yaml")
+    monkeypatch.setattr(task_engines, "dsh_profile_patch_path",
+                        lambda: home / "profiles" / "headless" / "cordis.patch.yml")
+    with pytest.raises(ValueError, match="headers 含凭据"):
+        task_engines.write_dsh_model_overlay("dots/dots3-note-prev", tmp_path / "patch.yml")
+
+
+def test_dsh_model_lock_rejects_unknown_provider(tmp_path, monkeypatch):
+    home = tmp_path / ".dsh"
+    home.mkdir()
+    monkeypatch.setattr(config_manager, "dsh_home", lambda: home)
+    monkeypatch.setattr(config_manager, "dsh_settings_path", lambda: home / "settings.yaml")
+    monkeypatch.setattr(task_engines, "dsh_profile_patch_path",
+                        lambda: home / "profiles" / "headless" / "cordis.patch.yml")
+    with pytest.raises(ValueError, match="未找到供应商"):
+        task_engines.resolve_dsh_model("missing/model")
+
+
+def test_model_lock_is_rejected_for_non_dsh(monkeypatch):
+    monkeypatch.setattr(task_engines.shutil, "which", lambda name: name)
+    with pytest.raises(ValueError, match="仅 DSH"):
+        task_engines.build_argv("pi", "P", model="dots/dots3-note-prev")
 
 
 def test_build_argv_refuses_uninstalled_engine(monkeypatch):

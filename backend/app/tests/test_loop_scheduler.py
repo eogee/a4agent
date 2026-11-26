@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.app import loop_scheduler as sched
+from backend.app import task_engines
 from backend.app.models import AgentTask, Base, Loop
 
 NOW = datetime(2026, 10, 25, 12, 0)
@@ -267,3 +268,36 @@ def test_fire_without_skills_keeps_column_empty(db, submitted, precheck_ok):
 
     task = db.query(AgentTask).filter(AgentTask.loop_id == loop.id).one()
     assert task.skills == ""
+
+
+def test_fire_copies_model_lock_into_task(db, submitted, precheck_ok):
+    ids, submit = submitted
+    loop = _make_loop(db, tool="dsh", model="dots/dots3-note-prev")
+
+    sched.tick(now=NOW, db=db, submit=submit, precheck=precheck_ok)
+
+    task = db.query(AgentTask).filter(AgentTask.loop_id == loop.id).one()
+    assert task.model == "dots/dots3-note-prev"
+    assert task.model_lock == "dots/dots3-note-prev"
+    assert ids == [task.id]
+
+
+def test_skipped_record_carries_model_lock(db, submitted, precheck_ok):
+    _, submit = submitted
+    loop = _make_loop(db, tool="dsh", model="dots/dots3-note-prev")
+    db.add(AgentTask(prompt="上一轮", tool="dsh", status="running", loop_id=loop.id))
+    db.commit()
+
+    sched.tick(now=NOW, db=db, submit=submit, precheck=precheck_ok)
+
+    skipped = (db.query(AgentTask)
+               .filter(AgentTask.loop_id == loop.id, AgentTask.status == "skipped").one())
+    assert skipped.model_lock == "dots/dots3-note-prev"
+
+
+def test_dsh_model_lock_precheck_does_not_require_active_config(monkeypatch):
+    loop = Loop(tool="dsh", model="dots/dots3-note-prev")
+    monkeypatch.setattr(task_engines, "probe", lambda tool: {"installed": True, "label": "DSH"})
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    assert sched._local_precheck(loop, None) == (True, "")

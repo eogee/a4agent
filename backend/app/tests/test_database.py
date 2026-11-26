@@ -78,14 +78,19 @@ def test_ensure_schema_adds_skill_columns_to_old_db(tmp_path, monkeypatch):
         conn.execute(text("CREATE TABLE loops (id INTEGER PRIMARY KEY, name VARCHAR(100) NOT NULL)"))
         conn.execute(text("CREATE TABLE configurations (id INTEGER PRIMARY KEY, targets VARCHAR(50))"))
         conn.execute(text("CREATE TABLE providers (id INTEGER PRIMARY KEY, name VARCHAR(100))"))
+        conn.execute(text("INSERT INTO agent_tasks (id, prompt, tool, status) VALUES (1, 'old', 'dsh', 'success')"))
+        conn.execute(text("INSERT INTO loops (id, name) VALUES (1, 'old')"))
     monkeypatch.setattr(database, "engine", engine)
 
     database.ensure_schema()
 
     tcols = {row[1] for row in engine.connect().execute(text("PRAGMA table_info(agent_tasks)"))}
-    assert {"skills", "skill_links"} <= tcols
+    assert {"skills", "skill_links", "model_lock"} <= tcols
     lcols = {row[1] for row in engine.connect().execute(text("PRAGMA table_info(loops)"))}
-    assert "skills" in lcols
+    assert {"skills", "model"} <= lcols
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT model_lock FROM agent_tasks WHERE id=1")).scalar_one() == ""
+        assert conn.execute(text("SELECT model FROM loops WHERE id=1")).scalar_one() == ""
 
 
 def test_ensure_schema_is_idempotent_on_fresh_db(tmp_path, monkeypatch):
@@ -98,4 +103,6 @@ def test_ensure_schema_is_idempotent_on_fresh_db(tmp_path, monkeypatch):
     database.ensure_schema()
 
     tcols = {row[1] for row in engine.connect().execute(text("PRAGMA table_info(agent_tasks)"))}
-    assert {"skills", "skill_links"} <= tcols
+    assert {"skills", "skill_links", "model_lock"} <= tcols
+    lcols = {row[1] for row in engine.connect().execute(text("PRAGMA table_info(loops)"))}
+    assert {"skills", "model"} <= lcols

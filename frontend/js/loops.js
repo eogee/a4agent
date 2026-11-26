@@ -197,6 +197,10 @@ layui.use(['layer', 'form', 'element'], function () {
         last.status !== 'missed';
       var meta = [];
       if (l.workdir) meta.push('目录 ' + l.workdir);
+      if (l.model) {
+        meta.push('模型');
+        meta.push(escapeHtml(l.model));
+      }
       meta.push('超时 ' + Math.round(l.timeout_seconds / 60) + ' 分钟');
       if (l.catch_up) meta.push('启动时补跑');
       meta.push('<span class="' + (lastBad ? 'loop-last-bad' : '') + '">' + lastText + '</span>');

@@ -104,6 +104,19 @@ def _parse_skills(raw: str) -> list:
     ]
 
 
+def _model_lock(tool: str, raw) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    if tool != "dsh":
+        raise HTTPException(422, "当前仅 DSH 支持锁定模型")
+    try:
+        task_engines.resolve_dsh_model(value)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return value
+
+
 def loop_payload(loop: Loop, db: Session) -> dict:
     """列表/详情共用的序列化：是否有进行中的运行、最近一次运行。
 
@@ -127,6 +140,7 @@ def loop_payload(loop: Loop, db: Session) -> dict:
         "timeout_seconds": loop.timeout_seconds,
         "catch_up": bool(loop.catch_up),
         "enabled": bool(loop.enabled),
+        "model": loop.model or "",
         "status": loop.status,
         "next_run_at": _fmt(loop.next_run_at),
         "last_run_at": _fmt(loop.last_run_at),
@@ -159,11 +173,13 @@ def create_loop(body: schemas.LoopCreate, db: Session = Depends(get_db)):
         raise HTTPException(422, "名称不能为空")
     workdir = _check_workdir(body.workdir)
     config = _parse_schedule(body.schedule_type, body.schedule_config)
+    model = _model_lock(body.tool, body.model)
     # 技能校验与任务下发同一口径（workdir 用循环自己的工作目录），失败 422 不建行
     skills = skill_snapshot(body.skills, workdir=workdir)
     loop = Loop(
         name=name,
         tool=body.tool,
+        model=model,
         task_content=(body.task_content or "").strip(),
         workdir=workdir,
         schedule_type=body.schedule_type,
@@ -189,6 +205,8 @@ def update_loop(loop_id: int, body: schemas.LoopUpdate, db: Session = Depends(ge
         raise HTTPException(422, "名称不能为空")
     workdir = _check_workdir(body.workdir)
     config = _parse_schedule(body.schedule_type, body.schedule_config)
+    raw_model = body.model if body.model is not None else (loop.model if loop.tool == body.tool else "")
+    model = _model_lock(body.tool, raw_model)
     # 技能校验与任务下发同一口径；整个替换式更新（传空 = 清空已选技能）
     skills = skill_snapshot(body.skills, workdir=workdir)
 
@@ -196,6 +214,7 @@ def update_loop(loop_id: int, body: schemas.LoopUpdate, db: Session = Depends(ge
                         or _config_dict(loop) != config)
     loop.name = name
     loop.tool = body.tool
+    loop.model = model
     loop.task_content = (body.task_content or "").strip()
     loop.workdir = workdir
     loop.schedule_type = body.schedule_type
@@ -277,7 +296,9 @@ def run_now(loop_id: int, db: Session = Depends(get_db)):
         raise HTTPException(409, "上一轮运行尚未结束，请等它结束再手动执行")
 
     active = crud.get_active_config(db)
-    needs_local_config = loop.tool not in task_engines.HTTP_ENGINES
+    model_lock = loop.model or ""
+    needs_local_config = (loop.tool not in task_engines.HTTP_ENGINES
+                          and not (loop.tool == "dsh" and model_lock))
     api_key = ""
     if needs_local_config:
         if active is None or active.provider is None:
@@ -288,7 +309,7 @@ def run_now(loop_id: int, db: Session = Depends(get_db)):
                                 "该配置方案的 API Key 解密失败或为空，请到「配置方案」页重新保存一次 Key")
     result = task_precheck.run(
         db, loop.tool, active.provider if needs_local_config else None,
-        api_key, active.model if active else "")
+        api_key, active.model if active else "", model_lock=model_lock)
     if not result["ok"]:
         raise HTTPException(422, f"预检未通过：{result['reason']}")
 
@@ -300,8 +321,9 @@ def run_now(loop_id: int, db: Session = Depends(get_db)):
         status=task_runner.PENDING,
         loop_id=loop.id,
         trigger_type="manual",
-        config_id=active.id if active else None,
-        model=(active.model if active else "") or "",
+        config_id=active.id if active and not model_lock else None,
+        model=model_lock or ((active.model if active else "") or ""),
+        model_lock=model_lock,
         precheck_result=json.dumps(result, ensure_ascii=False),
         precheck_ms=result["ms"],
         error_summary="",

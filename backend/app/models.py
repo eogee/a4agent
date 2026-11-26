@@ -172,6 +172,7 @@ class AgentTask(Base):
     status = Column(String(20), nullable=False, default="pending")
     config_id = Column(Integer, nullable=True)  # 下发时生效的配置方案
     model = Column(String(100), default="")
+    model_lock = Column(String(200), default="")  # 非空时仅覆盖本次 CLI 调用
     exit_code = Column(Integer, nullable=True)
     error_summary = Column(Text, default="")
     output_path = Column(String(500), default="")
@@ -232,6 +233,7 @@ class Loop(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
     tool = Column(String(20), nullable=False)
+    model = Column(String(200), default="")  # dsh 计划锁定，格式 provider/model
     task_content = Column(Text, nullable=False)
     workdir = Column(String(500), default="")
     schedule_type = Column(String(20), nullable=False)  # once / interval / daily / weekly

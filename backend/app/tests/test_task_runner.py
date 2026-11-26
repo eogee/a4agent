@@ -331,6 +331,27 @@ def test_empty_working_dir_passes_none_and_runs_in_home(env, monkeypatch):
     db.close()
 
 
+def test_dsh_model_lock_is_passed_to_build_argv(env, monkeypatch):
+    captured = {}
+
+    def fake_build(tool, prompt, working_dir=None, model=""):
+        captured["tool"] = tool
+        captured["model"] = model
+        return [sys.executable, "-c", "print('ok')"]
+
+    monkeypatch.setattr(task_engines, "build_argv", fake_build)
+    db = env.maker()
+    task = _new_task(
+        db, tool="dsh", model="dots/dots3-note-prev",
+        model_lock="dots/dots3-note-prev",
+    )
+
+    task_runner._execute(task.id)
+
+    assert captured == {"tool": "dsh", "model": "dots/dots3-note-prev"}
+    db.close()
+
+
 # ---------------- §7：注入挂点 / 回收点 ----------------
 
 

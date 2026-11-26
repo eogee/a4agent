@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from backend.app import skill_manager, task_precheck, task_runner
+from backend.app import skill_manager, task_engines, task_precheck, task_runner
 from backend.app.api.v1 import loops as loops_api
 from backend.app.api.v1.skill_snapshot import skill_snapshot
 from backend.app.database import Base
@@ -102,6 +102,33 @@ def test_create_accepts_disabled_as_paused(db):
     assert out["status"] == "paused"
 
 
+def test_create_stores_and_echoes_dsh_model_lock(db, monkeypatch):
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    out = loops_api.create_loop(
+        _body(tool="dsh", model="dots/dots3-note-prev"), db=db)
+    assert out["model"] == "dots/dots3-note-prev"
+    assert db.get(Loop, out["id"]).model == "dots/dots3-note-prev"
+
+
+def test_model_lock_rejects_non_dsh(db):
+    with pytest.raises(HTTPException) as exc:
+        loops_api.create_loop(_body(tool="claude", model="dots/dots3-note-prev"), db=db)
+    assert exc.value.status_code == 422
+    assert "仅 DSH" in exc.value.detail
+
+
+def test_model_lock_rejects_unknown_dsh_model(db, monkeypatch):
+    def reject(model):
+        raise ValueError("dsh 中未找到供应商：missing")
+
+    monkeypatch.setattr(task_engines, "resolve_dsh_model", reject)
+    with pytest.raises(HTTPException) as exc:
+        loops_api.create_loop(_body(tool="dsh", model="missing/model"), db=db)
+    assert exc.value.status_code == 422
+    assert "未找到供应商" in exc.value.detail
+
+
 # ---------------- 编辑 ----------------
 
 def test_update_reschedules_when_schedule_changes(db):
@@ -111,6 +138,43 @@ def test_update_reschedules_when_schedule_changes(db):
     assert out["schedule_config"] == {"time": "09:00"}
     row = db.get(Loop, loop.id)
     assert row.next_run_at is not None and row.next_run_at.hour == 9
+
+
+def test_update_preserves_model_lock_when_omitted(db, monkeypatch):
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    loop = loops_api.create_loop(
+        _body(tool="dsh", model="dots/dots3-note-prev"), db=db)
+
+    out = loops_api.update_loop(loop["id"], _body(name="改名", tool="dsh"), db=db)
+
+    assert out["model"] == "dots/dots3-note-prev"
+    assert db.get(Loop, loop["id"]).model == "dots/dots3-note-prev"
+
+
+def test_update_switching_tool_clears_incompatible_lock(db, monkeypatch):
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    loop = loops_api.create_loop(
+        _body(tool="dsh", model="dots/dots3-note-prev"), db=db)
+
+    out = loops_api.update_loop(loop["id"], _body(name="切到 Claude", tool="claude"), db=db)
+
+    assert out["model"] == ""
+    assert db.get(Loop, loop["id"]).model == ""
+
+
+def test_update_can_clear_model_lock(db, monkeypatch):
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    loop = loops_api.create_loop(
+        _body(tool="dsh", model="dots/dots3-note-prev"), db=db)
+
+    out = loops_api.update_loop(
+        loop["id"], _body(name="解除锁定", tool="dsh", model=""), db=db)
+
+    assert out["model"] == ""
+    assert db.get(Loop, loop["id"]).model == ""
 
 
 def test_update_rename_does_not_revive_completed_once(db):
@@ -168,6 +232,28 @@ def test_run_now_queues_manual_task_without_touching_schedule(db, monkeypatch):
     assert out["prompt"] == "汇总报错"
     db.refresh(loop)
     assert loop.next_run_at == before  # 手动执行不动自动计划
+
+
+def test_run_now_copies_model_lock_without_local_config(db, monkeypatch):
+    monkeypatch.setattr(task_engines, "resolve_dsh_model",
+                        lambda model: ("dots", "dots3-note-prev", {}))
+    seen = {}
+
+    def precheck(*args, **kwargs):
+        seen.update(kwargs)
+        return dict(GOOD_PRECHECK)
+
+    monkeypatch.setattr(task_precheck, "run", precheck)
+    loop = loops_api.create_loop(
+        _body(tool="dsh", model="dots/dots3-note-prev"), db=db)
+
+    out = loops_api.run_now(loop["id"], db=db)
+
+    assert seen["model_lock"] == "dots/dots3-note-prev"
+    assert out["model"] == "dots/dots3-note-prev"
+    row = db.get(AgentTask, out["id"])
+    assert row.model_lock == "dots/dots3-note-prev"
+    assert row.config_id is None
 
 
 def test_run_now_blocked_by_precheck(db, monkeypatch):

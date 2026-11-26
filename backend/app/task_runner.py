@@ -233,38 +233,44 @@ def _run_cli(task, path: Path, timeout: int, mount_info=None) -> tuple:
     # 授权主目录只会让命令更长、日志更难读）。build_argv 内部逻辑不动（约束 3）。
     # 前缀只在本次拼接，**绝不写回 task.prompt**：详情与复跑要用原文（方案 §7.2）
     prompt = _prompt_with_skills(task, mount_info)
-    argv = task_engines.build_argv(task.tool, prompt, workdir or None)
+    if task.tool == "dsh" and task.model_lock:
+        argv = task_engines.build_argv(task.tool, prompt, workdir or None, model=task.model_lock)
+    else:
+        argv = task_engines.build_argv(task.tool, prompt, workdir or None)
     timed_out = False
     env = _child_env(task.tool)
-    with path.open("wb") as sink:
-        proc = subprocess.Popen(
-            argv,
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            cwd=cwd,
-            env=env,
-            creationflags=_no_window_flags(),
-        )
-        with _procs_lock:
-            _procs[task.id] = proc
-        if task.id in _cancelled:
-            # cancel() 在注册前到达（当时 _procs 里还没有句柄，只能标记）：进程
-            # 一登记就补杀，否则它会跑满整个 timeout 才被状态机落成 cancelled
-            _kill_tree(proc)
-        try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _kill_tree(proc)
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:  # 极端情况：强杀兜底
-                proc.kill()
-        finally:
+    try:
+        with path.open("wb") as sink:
+            proc = subprocess.Popen(
+                argv,
+                stdout=sink,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                cwd=cwd,
+                env=env,
+                creationflags=_no_window_flags(),
+            )
             with _procs_lock:
-                _procs.pop(task.id, None)
-    return (int(proc.returncode or 0) if proc.returncode is not None else -1), timed_out
+                _procs[task.id] = proc
+            if task.id in _cancelled:
+                # cancel() 在注册前到达（当时 _procs 里还没有句柄，只能标记）：进程
+                # 一登记就补杀，否则它会跑满整个 timeout 才被状态机落成 cancelled
+                _kill_tree(proc)
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:  # 极端情况：强杀兜底
+                    proc.kill()
+            finally:
+                with _procs_lock:
+                    _procs.pop(task.id, None)
+        return (int(proc.returncode or 0) if proc.returncode is not None else -1), timed_out
+    finally:
+        task_engines.cleanup_dsh_model_overlay(argv)
 
 
 def _prompt_with_skills(task, mount_info) -> str:

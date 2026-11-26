@@ -280,6 +280,25 @@ def test_smoke_run_timeout_is_reported(monkeypatch):
     assert result["ok"] is False and "超时" in result["detail"]
 
 
+def test_smoke_run_forwards_dsh_model_lock(monkeypatch):
+    captured = {}
+
+    def fake_build(tool, prompt, working_dir=None, model=""):
+        captured["model"] = model
+        return ["dsh"]
+
+    monkeypatch.setattr(task_engines, "build_argv", fake_build)
+    monkeypatch.setattr(
+        task_precheck.subprocess, "run",
+        lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})(),
+    )
+
+    result = task_precheck.smoke_run("dsh", model_lock="dots/dots3-note-prev")
+
+    assert result["ok"] is True
+    assert captured["model"] == "dots/dots3-note-prev"
+
+
 def test_smoke_run_missing_command_is_reported(monkeypatch):
     # 桩要打在 resolve_runtime 上：zcode 有桌面端内置内核回退，只把
     # resolve_command 桩成 None 挡不住（真机上会找到并真的执行引擎）
@@ -309,6 +328,26 @@ def test_run_reports_all_three_steps(calls, monkeypatch, tmp_path):
     result = task_precheck.run(None, "claude", _provider("anthropic"), "sk-1", "deepseek-chat")
     assert [s["name"] for s in result["steps"]] == ["engine", "config_sync", "reachability"]
     assert result["ok"] is True
+
+
+def test_run_forwards_model_lock_to_smoke(calls, monkeypatch):
+    captured = {}
+
+    def fake_smoke(tool, timeout=90, deadline=None, model_lock=""):
+        captured["model_lock"] = model_lock
+        captured["timeout"] = timeout
+        return {"ok": True, "detail": "ok"}
+
+    monkeypatch.setattr(task_engines, "resolve_command", lambda tool: r"C:\bin\dsh.cmd")
+    monkeypatch.setattr(task_engines, "_probe_cache", {})
+    monkeypatch.setattr(task_precheck, "smoke_run", fake_smoke)
+
+    result = task_precheck.run(
+        None, "dsh", None, "", "", model_lock="dots/dots3-note-prev")
+
+    assert result["ok"] is True
+    assert captured["model_lock"] == "dots/dots3-note-prev"
+    assert captured["timeout"] == 180
 
 
 def test_run_skips_smoke_when_config_not_ready(calls, monkeypatch, tmp_path):

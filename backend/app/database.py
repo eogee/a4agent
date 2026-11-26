@@ -175,11 +175,15 @@ def ensure_schema() -> None:
                 conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN skills TEXT DEFAULT ''"))
             if "skill_links" not in tcols:
                 conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN skill_links TEXT DEFAULT ''"))
+            if "model_lock" not in tcols:
+                conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN model_lock TEXT DEFAULT ''"))
 
         lcols = {row[1] for row in conn.execute(text("PRAGMA table_info(loops)"))}
         if lcols and "skills" not in lcols:
             # 循环任务复用同一份 skills 快照结构（复制到运行行属批 4）
             conn.execute(text("ALTER TABLE loops ADD COLUMN skills TEXT DEFAULT ''"))
+        if lcols and "model" not in lcols:
+            conn.execute(text("ALTER TABLE loops ADD COLUMN model VARCHAR(200) DEFAULT ''"))
 
         cols = {row[1] for row in conn.execute(text("PRAGMA table_info(configurations)"))}
         if "targets" not in cols:

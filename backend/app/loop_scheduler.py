@@ -35,6 +35,12 @@ def _local_precheck(loop: Loop, db) -> tuple[bool, str]:
     info = task_engines.probe(loop.tool)
     if not info["installed"]:
         return False, f"{info.get('label') or loop.tool} 未安装或不在 PATH 中"
+    if loop.tool == "dsh" and loop.model:
+        try:
+            task_engines.resolve_dsh_model(loop.model)
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
     if loop.tool in task_engines.HTTP_ENGINES:
         return True, ""  # OpenCode 自带模型与凭据体系，不读 a4agent 的配置方案
     from . import crud
@@ -77,6 +83,8 @@ def _record(loop: Loop, status: str, detail: str, now: datetime) -> AgentTask:
     return AgentTask(
         prompt=loop.task_content or "",
         tool=loop.tool,
+        model=loop.model or "",
+        model_lock=loop.model or "",
         working_dir=loop.workdir or "",
         timeout_seconds=loop.timeout_seconds or 1800,
         status=status,
@@ -121,6 +129,8 @@ def _fire(loop: Loop, now: datetime, db, submit, precheck=None) -> str:
     task = AgentTask(
         prompt=loop.task_content or "",
         tool=loop.tool,
+        model=loop.model or "",
+        model_lock=loop.model or "",
         working_dir=loop.workdir or "",
         timeout_seconds=loop.timeout_seconds or 1800,
         status="pending",

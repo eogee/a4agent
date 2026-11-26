@@ -24,6 +24,7 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
   /* ---------- 执行计划 ---------- */
   var planMode = 'now';       // 'now' 立即执行 | 'scheduled' 按计划循环
   var editingLoop = null;     // 编辑中的循环对象（null = 非编辑）
+  var modelLock = '';         // 仅 DSH 计划：provider/model，空 = 跟随 dsh 默认
   var scheduleType = 'daily'; // 计划类型：once | interval | daily | weekly
   // 整词入字典（「周一」…「周日」）：i18n 抽取器会把数组里的单字当成独立文案
   var WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -117,6 +118,13 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
         '<div class="task-form-row">' +
           '<label>使用模型</label><span id="task-current-model" class="task-current-model">以实测为准</span>' +
         '</div>' +
+        '<div class="task-form-row" id="task-model-lock-row" style="display:none">' +
+          '<label>锁定模型</label>' +
+          '<input class="layui-input" id="task-model-lock" style="max-width:320px" ' +
+            'placeholder="provider/model">' +
+          '<button type="button" class="layui-btn layui-btn-sm layui-btn-primary" id="task-model-lock-clear">清除</button>' +
+          '<span class="task-hint">留空跟随 dsh 默认模型</span>' +
+        '</div>' +
         '<div class="task-form-row">' +
           '<label>工作目录</label>' +
           '<button class="layui-btn layui-btn-sm" id="task-pick-dir">选择文件夹…</button>' +
@@ -178,9 +186,19 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
     document.getElementById('task-pick-dir').onclick = openDirPicker;
     document.getElementById('task-pick-skills').onclick = openSkillPicker;
     document.getElementById('task-edit-cancel').onclick = cancelLoopEdit;
+    document.getElementById('task-model-lock').oninput = function () {
+      modelLock = this.value;
+      updateCurrentModel();
+    };
+    document.getElementById('task-model-lock-clear').onclick = function () {
+      modelLock = '';
+      renderModelLock();
+      updateCurrentModel();
+    };
     var engineBox = document.getElementById('task-engines');
     if (engineBox) engineBox.addEventListener('change', function () {
       updateCurrentModel();
+      renderModelLock();
       renderSkillChips();   // 引擎切换保留已选，但不兼容项要重新标黄
     });
     /* 探测结果在后端缓存 5 分钟（重装/启动 OpenCode 后不会立刻自愈），
@@ -221,8 +239,19 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
       if (engines[i].tool === tool) { hit = engines[i]; break; }
     }
     var model = hit && hit.current_model ? hit.current_model : '';
+    if (selectedTool() === 'dsh' && planMode === 'scheduled' && modelLock) model = modelLock;
+    else if (editingLoop && selectedTool() === 'dsh' && editingLoop.model) model = editingLoop.model;
     el.textContent = model || '以实测为准';
     el.classList.toggle('is-empty', !model);
+  }
+
+  function renderModelLock() {
+    var row = document.getElementById('task-model-lock-row');
+    var input = document.getElementById('task-model-lock');
+    if (!row || !input) return;
+    var visible = planMode === 'scheduled' && selectedTool() === 'dsh';
+    row.style.display = visible ? '' : 'none';
+    if (visible && document.activeElement !== input) input.value = modelLock;
   }
 
   function renderWorkdir() {
@@ -422,6 +451,7 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
       catch_up: editingLoop ? !!editingLoop.catch_up : false,
       enabled: editingLoop ? !!editingLoop.enabled : true
     };
+    body.model = tool === 'dsh' ? modelLock.trim() : '';
     if (pickedSkills.length) {
       body.skills = pickedSkills.map(skillRefOf);
     }
@@ -587,12 +617,14 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
        自己缓存的文本，不同步就会出现「显示立即执行、实际保存计划」 */
     form.render('select', 'task-plan-form');
     renderTimeoutOptions();
+    renderModelLock();
   }
 
   /* loops.js 的「编辑」按钮走这里：把循环灌回主表单（进编辑模式） */
   function startLoopEdit(loop) {
     if (!loop) return;
     editingLoop = loop;
+    modelLock = loop.model || '';
     scheduleType = loop.schedule_type || 'interval';
     workdir = loop.workdir || '';
     pickedSkills = (loop.skills || []).map(function (s) {
@@ -622,6 +654,7 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
   /* 保存计划成功后退出编辑态：保持计划态方便连建（取消编辑走 cancelLoopEdit） */
   function exitLoopEdit() {
     editingLoop = null;
+    modelLock = '';
     var planSel = document.getElementById('task-plan');
     if (planSel) planSel.value = 'scheduled';
     syncSchedType();
@@ -631,6 +664,7 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
 
   function cancelLoopEdit() {
     editingLoop = null;
+    modelLock = '';
     scheduleType = 'interval';
     var planSel = document.getElementById('task-plan');
     if (planSel) planSel.value = 'now';   // 取消 = 放弃这次编辑，回到立即执行
@@ -649,6 +683,7 @@ layui.use(['layer', 'form', 'element', 'laydate'], function () {
   /* loops.js 的「新建循环任务」按钮走这里：切到计划态清空表单 */
   function startNewLoop() {
     editingLoop = null;
+    modelLock = '';
     scheduleType = 'interval';
     workdir = '';
     pickedSkills = [];

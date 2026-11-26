@@ -217,7 +217,8 @@ def smoke_env(tool: str) -> dict:
     return env
 
 
-def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None) -> dict:
+def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None,
+              model_lock: str = "") -> dict:
     """真实跑一次最小无头调用，验证「能不能真用」。
 
     这是解耦后的核心：不再比对配置字段，而是直接验证引擎能否用用户自己的
@@ -243,7 +244,10 @@ def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None) -> di
         return _smoke_run_http(tool, timeout, deadline=deadline)
 
     try:
-        argv = task_engines.build_argv(tool, "回复 ok 两个字即可")
+        if model_lock:
+            argv = task_engines.build_argv(tool, "回复 ok 两个字即可", model=model_lock)
+        else:
+            argv = task_engines.build_argv(tool, "回复 ok 两个字即可")
     except ValueError as e:
         return {"ok": False, "detail": str(e)}
 
@@ -264,6 +268,8 @@ def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None) -> di
         return {"ok": False, "detail": f"实测超时（{timeout}s），引擎可能卡在等待输入"}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "detail": f"无法启动引擎：{e}"}
+    finally:
+        task_engines.cleanup_dsh_model_overlay(argv)
 
     # stderr 必须一起喂给解析器：引擎的失败原因（401/404/模型不存在等）
     # 通常打在 stderr，只给 stdout 会让用户只看到「退出码 1」而不知原因。
@@ -342,7 +348,8 @@ def _no_window() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def run(db, tool: str, provider, api_key: str, model: str) -> dict:
+def run(db, tool: str, provider, api_key: str, model: str,
+        model_lock: str = "") -> dict:
     """执行预检，返回 {ok, reason, steps}；steps 明细入库供详情展示。
 
     v0.5.1 后的三步：引擎可用 → 配置就绪（读用户自己的配置）→ 真实连通
@@ -379,7 +386,10 @@ def run(db, tool: str, provider, api_key: str, model: str) -> dict:
         # 就绪判断失败时不再实测（配置都没配好，跑必然失败，徒增等待）
         if ready:
             t0 = time.time()
-            live = smoke_run(tool, deadline=deadline)
+            live = smoke_run(
+                tool, timeout=180 if model_lock else 90,
+                deadline=deadline, model_lock=model_lock,
+            )
             steps.append(
                 {"name": "reachability", "label": _STEPS[2][1], "ok": live["ok"],
                  "detail": live["detail"], "ms": int((time.time() - t0) * 1000)}

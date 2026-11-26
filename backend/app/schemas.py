@@ -261,6 +261,7 @@ class LoopBase(BaseModel):
     timeout_seconds: int = Field(default=1800, ge=300, le=14400)
     catch_up: bool = False
     enabled: bool = True
+    model: Optional[str] = Field(default=None, max_length=200)  # dsh 锁定，格式 provider/model
     # 与任务下发同一份快照结构与上限（循环触发时复制进 AgentTask.skills，见批 4）
     skills: list[SkillRef] = Field(default_factory=list, max_length=20)
 
@@ -285,6 +286,7 @@ class LoopOut(BaseModel):
     timeout_seconds: int
     catch_up: bool
     enabled: bool
+    model: str = ""
     status: str
     next_run_at: str = ""
     last_run_at: str = ""

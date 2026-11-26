@@ -24,13 +24,16 @@ cost/tokens 与可中断三项能力。因此本模块对它的参与只有两�
 每个引擎的可用性完全由用户自己的配置决定：本工具只负责把「能不能用」
 这件事测出来并说清楚，不负责替用户配置。
 """
+import copy
 import json
 import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 from . import opencode_client
 
@@ -397,7 +400,209 @@ def _dsh_headless_overlay() -> Path | None:
     return write_plugin_suppress_overlay(ids, get_data_dir() / "task_runtime" / "dsh-headless-suppress.yml")
 
 
-def build_argv(tool: str, prompt: str, working_dir: str | None = None) -> list:
+def normalize_dsh_model(model: str) -> tuple[str, str]:
+    raw = str(model or "").strip()
+    provider, sep, model_id = raw.partition("/")
+    if (not sep or not provider or not model_id or provider != provider.strip()
+            or model_id != model_id.strip() or any(ch in raw for ch in "\r\n\t")):
+        raise ValueError("dsh 模型格式应为 provider/model")
+    if len(raw) > 200:
+        raise ValueError("dsh 模型标识过长")
+    return provider, model_id
+
+
+def _read_yaml(path: Path):
+    import yaml
+
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+
+
+def _deep_merge(base, override):
+    if isinstance(base, dict) and isinstance(override, dict):
+        merged = copy.deepcopy(base)
+        for key, value in override.items():
+            merged[key] = _deep_merge(merged.get(key), value)
+        return merged
+    return copy.deepcopy(override)
+
+
+def _patch_providers(path: Path):
+    doc = _read_yaml(path)
+    if not isinstance(doc, list):
+        return None
+    for entry in doc:
+        if not isinstance(entry, dict) or entry.get("id") != "llm-pi-ai":
+            continue
+        cfg = entry.get("config")
+        providers = cfg.get("providers") if isinstance(cfg, dict) else None
+        return providers if isinstance(providers, dict) else {}
+    return None
+
+
+def _dsh_provider_configs() -> dict:
+    from . import config_manager
+
+    home = config_manager.dsh_home()
+    providers = None
+    for path in (home / "cordis.patch.yml", dsh_profile_patch_path()):
+        layer = _patch_providers(path)
+        if layer is not None:
+            providers = layer
+    if providers is None:
+        providers = _patch_providers(home / "profiles" / "desktop" / "cordis.patch.yml") or {}
+    providers = copy.deepcopy(providers)
+
+    settings = _read_yaml(config_manager.dsh_settings_path())
+    ns = settings.get("llm-pi-ai") if isinstance(settings, dict) else None
+    user_providers = ns.get("providers") if isinstance(ns, dict) else None
+    if isinstance(user_providers, dict):
+        for name, cfg in user_providers.items():
+            if isinstance(cfg, dict):
+                providers[str(name)] = _deep_merge(providers.get(str(name)), cfg)
+    return providers
+
+
+def resolve_dsh_model(model: str) -> tuple[str, str, dict]:
+    provider, model_id = normalize_dsh_model(model)
+    cfg = _dsh_provider_configs().get(provider)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"dsh 中未找到供应商：{provider}")
+    models = cfg.get("models")
+    overrides = cfg.get("modelOverrides")
+    if models is not None:
+        found = isinstance(models, list) and any(
+            isinstance(item, dict) and str(item.get("id") or "") == model_id for item in models)
+    elif overrides is not None:
+        found = isinstance(overrides, dict) and model_id in overrides
+    else:
+        found = True
+    if not found:
+        raise ValueError(f"dsh 供应商 {provider} 下未找到模型：{model_id}")
+    return provider, model_id, cfg
+
+
+_PROVIDER_FIELDS = {
+    "apiKeyEnv", "displayName", "api", "baseURL", "models", "modelOverrides", "compat",
+    "defaultContextWindow", "defaultMaxTokens", "defaultInput", "headers", "reasoning",
+    "thinkingBudgets", "cacheRetention", "transport", "timeoutMs", "websocketConnectTimeoutMs",
+    "streamIdleTimeoutMs", "maxRequestImageBytes", "requestImagePixelBudget", "requestImageMaxBytes",
+    "retryPolicy",
+}
+_MODEL_FIELDS = {"id", "name", "contextWindow", "maxTokens", "input", "reasoningEfforts", "compat"}
+
+
+def _safe_base_url(value: str) -> str:
+    parsed = urlsplit(value)
+    if parsed.username or parsed.password:
+        raise ValueError("dsh 供应商 baseURL 含内联凭据，无法安全生成单次模型覆盖")
+    for key, _ in parse_qsl(parsed.query, keep_blank_values=True):
+        lowered = key.lower()
+        if any(word in lowered for word in ("key", "token", "auth", "secret", "signature")):
+            raise ValueError("dsh 供应商 baseURL 含凭据参数，无法安全生成单次模型覆盖")
+    return value
+
+
+def _public_provider_config(cfg: dict) -> dict:
+    out = {}
+    for key, value in cfg.items():
+        if key not in _PROVIDER_FIELDS:
+            raise ValueError(f"dsh 供应商配置含不支持的字段：{key}")
+        if key == "baseURL":
+            out[key] = _safe_base_url(str(value))
+        elif key == "headers":
+            headers = {}
+            for name, header_value in (value or {}).items():
+                lowered = str(name).lower()
+                if any(word in lowered for word in ("key", "token", "auth", "secret", "cookie", "signature")):
+                    raise ValueError("dsh 供应商 headers 含凭据，无法安全生成单次模型覆盖")
+                headers[str(name)] = str(header_value)
+            out[key] = headers
+        elif key == "models":
+            out[key] = [
+                {field: copy.deepcopy(item[field]) for field in _MODEL_FIELDS if field in item}
+                for item in (value or []) if isinstance(item, dict)
+            ]
+        elif key == "modelOverrides":
+            out[key] = {
+                str(name): {field: copy.deepcopy(item[field]) for field in _MODEL_FIELDS - {"id"} if field in item}
+                for name, item in (value or {}).items() if isinstance(item, dict)
+            }
+        else:
+            out[key] = copy.deepcopy(value)
+    out.setdefault("streamIdleTimeoutMs", 900000)
+    return out
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as fh:
+            tmp = Path(fh.name)
+            fh.write(text)
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None and tmp.exists():
+            tmp.unlink(missing_ok=True)
+
+
+def write_dsh_model_overlay(model: str, dest: Path) -> Path:
+    import yaml
+    from . import config_manager
+
+    provider, model_id, cfg = resolve_dsh_model(model)
+    settings = _read_yaml(config_manager.dsh_settings_path())
+    settings = copy.deepcopy(settings) if isinstance(settings, dict) else {}
+    settings["agent-default-model"] = {"provider": provider, "model": model_id}
+    settings["llm-pi-ai"] = {"providers": {provider: _public_provider_config(cfg)}}
+    settings_path = dest.with_name("settings.yaml")
+    _atomic_write_text(
+        settings_path,
+        yaml.safe_dump(settings, allow_unicode=True, sort_keys=False, default_flow_style=False),
+    )
+    body = [
+        {"id": "settings", "config": {
+            "path": str(settings_path),
+            "dshHome": str(config_manager.dsh_home()),
+            "watch": False,
+        }},
+        {"id": "agent-default-model", "config": {"provider": provider, "model": model_id}},
+    ]
+    _atomic_write_text(
+        dest,
+        yaml.safe_dump(body, allow_unicode=True, sort_keys=False, default_flow_style=False),
+    )
+    return dest
+
+
+def _dsh_model_overlay(model: str) -> Path:
+    from .database import get_data_dir
+
+    runtime = get_data_dir() / "task_runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="dsh-model-", dir=runtime))
+    try:
+        return write_dsh_model_overlay(model, directory / "patch.yml")
+    except Exception:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+
+
+def cleanup_dsh_model_overlay(argv: list) -> None:
+    for index, value in enumerate(argv[:-1]):
+        if value != "--patch":
+            continue
+        path = Path(argv[index + 1])
+        if path.parent.name.startswith("dsh-model-"):
+            shutil.rmtree(path.parent, ignore_errors=True)
+
+
+def build_argv(tool: str, prompt: str, working_dir: str | None = None,
+               model: str = "") -> list:
     """无头执行命令矩阵。
 
     每条命令都满足三个硬性要求：结构化输出（便于解析产出）、一次性会话
@@ -405,6 +610,8 @@ def build_argv(tool: str, prompt: str, working_dir: str | None = None) -> list:
 
     HTTP_ENGINES 不适用：它们没有 argv，执行走 opencode_client 的会话 API。
     """
+    if model and tool != "dsh":
+        raise ValueError("当前仅 DSH 支持锁定模型")
     if tool in HTTP_ENGINES:
         raise ValueError(
             f"{ENGINE_LABELS.get(tool, tool)} 不通过命令行执行（它对接的是运行中的 HTTP 服务）"
@@ -448,6 +655,8 @@ def build_argv(tool: str, prompt: str, working_dir: str | None = None) -> list:
         overlay = _dsh_headless_overlay()
         if overlay is not None:
             argv += ["--patch", str(overlay)]
+        if model:
+            argv += ["--patch", str(_dsh_model_overlay(model))]
         argv.append(prompt)
         return argv
     elif tool == "pi":
