@@ -208,7 +208,7 @@ VSVersionInfo(
 
 
 def _sync_changelog() -> None:
-    """把 release_body.md 同步为 frontend/changelog.md，随包内嵌供「版本与更新」弹窗展示。
+    """把 release_body.md 同步为 frontend/public/changelog.md，Vite 构建时复制进 dist。
 
     发布流程每次重写 release_body.md；打包前同步一次，保证应用内展示的
     更新说明与本次发布一致。文件不存在只提示、不阻断打包。
@@ -216,7 +216,7 @@ def _sync_changelog() -> None:
     同步时剥掉，应用内不展示占位/失效的校验值。
     """
     src = ROOT / "release_body.md"
-    dst = ROOT / "frontend" / "changelog.md"
+    dst = ROOT / "frontend" / "public" / "changelog.md"
     if not src.exists():
         print("提示：release_body.md 不存在，跳过更新日志同步")
         return
@@ -230,11 +230,26 @@ def _sync_changelog() -> None:
     print(f"已同步更新日志：{dst}")
 
 
-def _run_pyinstaller(onefile: bool, version: str) -> None:
+def _build_frontend() -> None:
+    """npm ci + npm run build，产出 frontend/dist 供 PyInstaller 打入。"""
     frontend = ROOT / "frontend"
+    npm = shutil.which("npm.cmd") or shutil.which("npm")
+    if npm is None:
+        raise SystemExit("未找到 npm：请先安装 Node.js 并确保 npm 在 PATH 中")
+    for extra in (["ci"], ["run", "build"]):
+        cmd = [npm, *extra]
+        print("执行命令：", " ".join(cmd))
+        subprocess.run(cmd, cwd=str(frontend), check=True)
+
+
+def _run_pyinstaller(onefile: bool, version: str) -> None:
+    frontend_dist = ROOT / "frontend" / "dist"
     resources = ROOT / "resources"
     ico = _ensure_icon(resources)
     _sync_changelog()
+    _build_frontend()
+    if not (frontend_dist / "index.html").exists():
+        raise SystemExit(f"前端构建产物缺失：{frontend_dist / 'index.html'}")
     sep = os.pathsep
     version_json = _write_version_json(version)
     version_file = _write_version_file(version)
@@ -244,7 +259,7 @@ def _run_pyinstaller(onefile: bool, version: str) -> None:
         "--noconfirm",  # 覆盖旧构建产物时不二次询问
         "--windowed",
         "--name", "a4agent",
-        "--add-data", f"{frontend}{sep}frontend",
+        "--add-data", f"{frontend_dist}{sep}frontend",
         "--add-data", f"{version_json}{sep}.",
         "--version-file", str(version_file),
     ]
