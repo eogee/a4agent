@@ -405,9 +405,16 @@ uv run python dev_server.py                 # 浏览器调试（http://127.0.0.1
 uv run uvicorn backend.app.main:app --port 8000   # 后端单独调试
 ```
 
+前端是 React 单页应用（Vite），跑桌面壳或开发服务前先构建一次：
+
+```bash
+cd frontend && npm ci && npm run build      # 构建到 frontend/dist（由后端托管）
+cd frontend && npm run dev                  # 可选：Vite 热更新开发服务 :5173（/api 代理到 :18900）
+```
+
 ### 打包
 
-编译安装包需 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install --id JRSoftware.InnoSetup -e --accept-source-agreements`）：
+需 [Node.js](https://nodejs.org/) 20+（前端构建）与 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install --id JRSoftware.InnoSetup -e --accept-source-agreements`）。`build.py` 会自动执行 `npm ci` + `npm run build` 并把 `frontend/dist` 打入包内。
 
 ```bash
 uv run python build.py                 # 生成 dist/a4agent/（文件夹版 onedir）
@@ -423,7 +430,7 @@ uv run python build.py --onefile       # 可选：生成单 exe（临时分发�
 uv run pytest backend/app/tests -q
 ```
 
-42 个测试模块、约 780 个用例，覆盖 hooks、MCP 各端适配、引擎命令、更新器、设备互联等核心面。
+42 个测试模块、约 840 个用例，覆盖 hooks、MCP 各端适配、引擎命令、更新器、设备互联等核心面。
 
 ### 项目结构
 
@@ -479,20 +486,16 @@ a4agent/
 │   │                         #   gpu（硬件检测）/ downloader（引擎下载）/ runtime 与 server
 │   │                         #   （服务运行）/ presets（推理预设）/ config / lan（局域网）
 │   └── tests/                # pytest 测试套件（42 个模块）
-├── frontend/
-│   ├── index.html            # 八页签主界面
-│   ├── js/app.js             # 配置方案 / 供应商 / 技能管理 / MCP 管理页逻辑
-│   ├── js/llama.js           # 本地模型页逻辑
-│   ├── js/tasks.js           # 任务下发页逻辑
-│   ├── js/loops.js           # 循环任务（执行计划）渲染
-│   ├── js/phone.js           # 通知提醒页逻辑（手机推送 / 桌面横幅 / hook 挂载）
-│   ├── js/devices.js         # 设备页逻辑（发现 / 配对 / 远程操作）
-│   ├── js/skillpick.js       # 公共技能选择弹层（任务下发与循环任务共用）
-│   ├── js/dirpicker.js       # 内置目录选择器
-│   ├── js/i18n.js            # 中英文案字典与 DOM 应用器
-│   ├── js/markdown.js        # 更新说明 Markdown 渲染
-│   ├── css/ · layui/         # 样式与 LayUI 组件库
-│   └── changelog.md          # 应用内更新弹窗展示的更新说明
+├── frontend/                 # React 单页应用（Vite 6 + TypeScript + Tailwind CSS 4）
+│   ├── index.html            # 单页入口
+│   ├── package.json          # npm 脚本：build = tsc --noEmit && vite build；test = vitest
+│   ├── src/shell/            # 应用壳：左侧三组侧栏、sticky 页头、页脚
+│   ├── src/features/         # 按域页面：配置方案 / 供应商 / 技能 / MCP / 本地模型 /
+│   │                         #   任务下发（含循环）/ 通知提醒 / 设备互联
+│   ├── src/components/       # 公共 UI 原语（shadcn 风格，radix + tailwind）
+│   ├── src/i18n/             # 中英字典（dict*.json）与 t()/fmt() 运行时
+│   ├── src/lib/              # 类型化 API 客户端、目录选择器、Markdown、二维码封装
+│   └── public/               # 静态资源：logo.png、qrcode.min.js、changelog.md
 ├── docs/                     # 迁移对照表（README 引用的唯一跟踪文档；其余设计/实施记录仅本地）
 ├── resources/                # logo 与安装包图标 / dsh-hook（挂到 ~/.dsh 的 Cordis 插件源码）
 ├── assets/screenshots/       # README 功能截图（中英双语两套）

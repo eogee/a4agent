@@ -405,9 +405,16 @@ uv run python dev_server.py                 # browser debugging (http://127.0.0.
 uv run uvicorn backend.app.main:app --port 8000   # debug the backend alone
 ```
 
+The frontend is a React SPA (Vite). Build it once before running the desktop app or dev server:
+
+```bash
+cd frontend && npm ci && npm run build      # builds into frontend/dist (served by the backend)
+cd frontend && npm run dev                  # optional: Vite hot-reload server on :5173 (proxies /api to :18900)
+```
+
 ### Packaging
 
-Prerequisite: building the installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --accept-source-agreements`).
+Prerequisites: [Node.js](https://nodejs.org/) 20+ (frontend build) and [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --accept-source-agreements`). `build.py` runs `npm ci` + `npm run build` automatically and packages `frontend/dist`.
 
 ```bash
 uv run python build.py                 # produce dist/a4agent/ (onedir)
@@ -423,7 +430,7 @@ The version number comes from `pyproject.toml` (`[project].version`) automatical
 uv run pytest backend/app/tests -q
 ```
 
-42 test modules, roughly 780 cases, covering hooks, per-tool MCP adapters, engine commands, the updater, device networking and other core areas.
+42 test modules, roughly 840 cases, covering hooks, per-tool MCP adapters, engine commands, the updater, device networking and other core areas.
 
 ### Project Structure
 
@@ -479,20 +486,16 @@ a4agent/
 │   │                         #   gpu (hardware detection) / downloader (engine download) / runtime & server
 │   │                         #   (service lifecycle) / presets (inference presets) / config / lan (LAN)
 │   └── tests/                # pytest suite (42 modules)
-├── frontend/
-│   ├── index.html            # eight-tab main UI
-│   ├── js/app.js             # profiles / providers / skills / MCP page logic
-│   ├── js/llama.js           # local models page logic
-│   ├── js/tasks.js           # task dispatch page logic
-│   ├── js/loops.js           # recurring task (execution plan) rendering
-│   ├── js/phone.js           # notifications page logic (phone push / desktop toasts / hook binding)
-│   ├── js/devices.js         # devices page logic (discovery / pairing / remote operations)
-│   ├── js/skillpick.js       # shared skill-picker dialog (task dispatch & recurring tasks)
-│   ├── js/dirpicker.js       # built-in directory picker
-│   ├── js/i18n.js            # Chinese/English dictionaries and DOM applier
-│   ├── js/markdown.js        # markdown rendering for release notes
-│   ├── css/ · layui/         # styles and the LayUI component library
-│   └── changelog.md          # release notes shown in the in-app update dialog
+├── frontend/                 # React SPA (Vite 6 + TypeScript + Tailwind CSS 4)
+│   ├── index.html            # SPA entry
+│   ├── package.json          # npm scripts: build = tsc --noEmit && vite build; test = vitest
+│   ├── src/shell/            # app shell: three-group sidebar, sticky page header, footer
+│   ├── src/features/         # per-domain pages: configs / providers / skills / mcp / llama /
+│   │                         #   tasks (+loops) / phone (notifications) / devices
+│   ├── src/components/       # shared UI primitives (shadcn-style, radix + tailwind)
+│   ├── src/i18n/             # zh/en dictionaries (dict*.json) + t()/fmt() runtime
+│   ├── src/lib/              # typed API client, directory picker, markdown, qrcode wrapper
+│   └── public/               # static assets: logo.png, qrcode.min.js, changelog.md
 ├── docs/                     # migration reference table (the only tracked doc; design notes stay local)
 ├── resources/                # logo and installer icons / dsh-hook (Cordis plugin deployed to ~/.dsh)
 ├── assets/screenshots/       # README feature screenshots (Chinese & English sets)
