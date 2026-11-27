@@ -5,6 +5,7 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PageHeader } from "@/components/PageHeader";
 import { findNavItem, type NavIntent } from "@/config/nav";
 import { ConfigsPage } from "@/features/configs/ConfigsPage";
+import { LlamaPage } from "@/features/llama/LlamaPage";
 import { McpPage } from "@/features/mcp/McpPage";
 import { ProvidersPage } from "@/features/providers/ProvidersPage";
 import { SkillsPage } from "@/features/skills/SkillsPage";
@@ -58,6 +59,7 @@ export function AppShell() {
     }
     if (active === "skills") return <SkillsPage />;
     if (active === "mcp") return <McpPage />;
+    if (active === "llama") return <LlamaPage />;
     return <TabPlaceholder wf={current.wf} />;
   })();
 
