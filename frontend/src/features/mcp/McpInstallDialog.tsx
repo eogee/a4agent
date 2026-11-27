@@ -183,7 +183,7 @@ export function McpInstallDialog({
               <select
                 value={tool}
                 onChange={(event) => changeTool(event.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none focus-visible:border-ring"
+                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
               >
                 {MCP_TOOLS.map((item) => (
                   <option key={item} value={item}>
@@ -220,7 +220,7 @@ export function McpInstallDialog({
                   <select
                     value={transport}
                     onChange={(event) => setTransport(event.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none focus-visible:border-ring"
+                    className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
                   >
                     {capability.map((item) => (
                       <option key={item} value={item}>

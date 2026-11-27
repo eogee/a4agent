@@ -119,8 +119,7 @@ export function McpTrashDialog({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
-                        className="text-destructive hover:text-destructive"
+                        variant="destructive-outline"
                         onClick={() => setPurgeTarget(item)}
                       >
                         {t("彻底删除")}

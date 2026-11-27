@@ -365,7 +365,7 @@ export function ConfigsPage({ intent, onConsumeIntent, onNavigate }: ConfigsPage
             <article
               key={config.id}
               className={cn(
-                "relative rounded-lg border bg-card p-4 shadow-sm",
+                "relative rounded-lg border border-border bg-card p-4 shadow-sm",
                 config.is_active ? "border-success ring-1 ring-success/30" : "border-border",
               )}
             >
@@ -391,8 +391,7 @@ export function ConfigsPage({ intent, onConsumeIntent, onNavigate }: ConfigsPage
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="text-destructive hover:text-destructive"
+                  variant="destructive-outline"
                   onClick={() => setDeleteTarget(config)}
                 >
                   {t("删除")}

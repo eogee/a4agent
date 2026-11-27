@@ -218,8 +218,7 @@ export function ProvidersPage({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
-                        className="text-destructive hover:text-destructive"
+                        variant="destructive-outline"
                         onClick={() => setDeleteTarget(provider)}
                       >
                         {t("删除")}
@@ -268,7 +267,7 @@ export function ProvidersPage({
                     apiType: event.target.value as "anthropic" | "openai",
                   }))
                 }
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
               >
                 <option value="anthropic">{t("Anthropic（Claude Code 原生）")}</option>
                 <option value="openai">{t("OpenAI 兼容（走本地翻译代理）")}</option>
