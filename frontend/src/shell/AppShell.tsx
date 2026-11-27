@@ -1,70 +1,106 @@
-import { useState } from "react";
-import { useI18n } from "@/i18n";
+import { useEffect, useState } from "react";
+import { Menu } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { PageHeader } from "@/components/PageHeader";
+import { findNavItem } from "@/config/nav";
+import { ConfigsPage } from "@/features/configs/ConfigsPage";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { Header } from "./Header";
 import { Footer } from "./Footer";
+import { Sidebar } from "./Sidebar";
 import { TabPlaceholder } from "./TabPlaceholder";
-
-const TABS = [
-  { id: "configs", label: "配置方案", wf: "WF1" },
-  { id: "providers", label: "供应商管理", wf: "WF1" },
-  { id: "skills", label: "技能管理", wf: "WF2" },
-  { id: "mcp", label: "MCP 管理", wf: "WF2" },
-  { id: "llama", label: "本地模型", wf: "WF3" },
-  { id: "tasks", label: "任务下发", wf: "WF4" },
-  { id: "phone", label: "通知提醒", wf: "WF5" },
-  { id: "devices", label: "设备互联", wf: "WF5" },
-] as const;
-
-type TabId = (typeof TABS)[number]["id"];
 
 export function AppShell() {
   const { t } = useI18n();
-  const [active, setActive] = useState<TabId>("configs");
-  const current = TABS.find((tab) => tab.id === active) ?? TABS[0];
+  const [active, setActive] = useState("configs");
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const current = findNavItem(active);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 900) setCollapsed(true);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const navigate = (id: string) => {
+    setActive(id);
+    setDrawerOpen(false);
+  };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <Header />
+    <div className="flex h-full flex-col overflow-hidden bg-background">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("打开导航")}
+          onClick={() => setDrawerOpen(true)}
+        >
+          <Menu aria-hidden />
+        </Button>
+        <img src="/logo.png" alt="" className="size-5" />
+        <span className="text-base font-semibold">a4agent</span>
+      </div>
 
-      <nav
-        className="shrink-0 border-b border-border bg-card px-4"
-        aria-label={t("主导航")}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border bg-card transition-[width] duration-200 md:flex",
+          collapsed ? "w-14" : "w-60",
+        )}
       >
-        <div role="tablist" className="scrollbar-none flex gap-1 overflow-x-auto">
-          {TABS.map((tab) => {
-            const selected = tab.id === active;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActive(tab.id)}
-                className={cn(
-                  "relative h-12 shrink-0 px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-                  selected
-                    ? "font-medium text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-success"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t(tab.label)}
-              </button>
-            );
-          })}
+        <Sidebar
+          active={active}
+          collapsed={collapsed}
+          onNavigate={navigate}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+        />
+      </aside>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <div
+            className="absolute inset-0 bg-black/40"
+            aria-hidden
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside
+            className="absolute inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-border bg-card shadow-xl"
+            role="dialog"
+            aria-modal="true"
+          >
+            <Sidebar
+              active={active}
+              collapsed={false}
+              variant="drawer"
+              onNavigate={navigate}
+              onToggleCollapsed={() => undefined}
+              onClose={() => setDrawerOpen(false)}
+            />
+          </aside>
         </div>
-      </nav>
+      )}
 
-      <main className="min-h-0 flex-1">
-        <OverlayScrollbar className="h-full" scrollClassName="px-6 py-5">
-          <div className="mx-auto w-full max-w-[1200px]">
-            <TabPlaceholder label={t(current.label)} wf={current.wf} />
-          </div>
-        </OverlayScrollbar>
+      <main
+        className={cn(
+          "flex min-h-0 flex-1 flex-col transition-[padding] duration-200",
+          collapsed ? "md:pl-14" : "md:pl-60",
+        )}
+      >
+        <div className="min-h-0 flex-1">
+          <OverlayScrollbar className="h-full">
+            <div className="mx-auto w-full max-w-[1200px] px-4 pb-6 md:px-6">
+              <PageHeader title={t(current.label)} description={t(current.description)} />
+              {active === "configs" ? <ConfigsPage /> : <TabPlaceholder wf={current.wf} />}
+            </div>
+          </OverlayScrollbar>
+        </div>
+        <Footer />
       </main>
-
-      <Footer />
     </div>
   );
 }

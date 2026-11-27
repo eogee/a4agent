@@ -49,7 +49,7 @@ export function Footer() {
   const placeholder = () => toast(fmt("该页将在 {0} 中迁移", "WF1"));
 
   return (
-    <footer className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-border bg-card px-4 py-1.5 text-xs text-muted-foreground">
+    <footer className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-1 border-t border-border bg-card px-3 py-1.5 text-[11px] text-muted-foreground">
       <span className="inline-flex items-center gap-1">
         <span className="font-medium text-foreground">a4agent</span>
         <button
