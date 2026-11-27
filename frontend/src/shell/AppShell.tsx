@@ -9,6 +9,7 @@ import { LlamaPage } from "@/features/llama/LlamaPage";
 import { McpPage } from "@/features/mcp/McpPage";
 import { ProvidersPage } from "@/features/providers/ProvidersPage";
 import { SkillsPage } from "@/features/skills/SkillsPage";
+import { TaskPage } from "@/features/tasks/TaskPage";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Footer } from "./Footer";
@@ -60,6 +61,7 @@ export function AppShell() {
     if (active === "skills") return <SkillsPage />;
     if (active === "mcp") return <McpPage />;
     if (active === "llama") return <LlamaPage />;
+    if (active === "tasks") return <TaskPage />;
     return <TabPlaceholder wf={current.wf} />;
   })();
 

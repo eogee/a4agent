@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UpdateProvider } from "@/features/update/UpdateProvider";
+import { TaskProvider } from "@/features/tasks/TaskProvider";
 import { I18nProvider } from "@/i18n";
 import { DirPickerProvider } from "@/lib/dir-picker";
 import App from "@/App";
@@ -14,8 +15,10 @@ createRoot(document.getElementById("root")!).render(
       <TooltipProvider>
         <DirPickerProvider>
           <UpdateProvider>
-            <App />
-            <Toaster position="bottom-right" />
+            <TaskProvider>
+              <App />
+              <Toaster position="bottom-right" />
+            </TaskProvider>
           </UpdateProvider>
         </DirPickerProvider>
       </TooltipProvider>
