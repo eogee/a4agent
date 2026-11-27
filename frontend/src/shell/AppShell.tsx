@@ -5,8 +5,10 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PageHeader } from "@/components/PageHeader";
 import { findNavItem, type NavIntent } from "@/config/nav";
 import { ConfigsPage } from "@/features/configs/ConfigsPage";
+import { DevicesPage } from "@/features/devices/DevicesPage";
 import { LlamaPage } from "@/features/llama/LlamaPage";
 import { McpPage } from "@/features/mcp/McpPage";
+import { PhonePage } from "@/features/phone/PhonePage";
 import { ProvidersPage } from "@/features/providers/ProvidersPage";
 import { SkillsPage } from "@/features/skills/SkillsPage";
 import { TaskPage } from "@/features/tasks/TaskPage";
@@ -62,6 +64,8 @@ export function AppShell() {
     if (active === "mcp") return <McpPage />;
     if (active === "llama") return <LlamaPage />;
     if (active === "tasks") return <TaskPage />;
+    if (active === "phone") return <PhonePage />;
+    if (active === "devices") return <DevicesPage />;
     return <TabPlaceholder wf={current.wf} />;
   })();
 

@@ -4,12 +4,14 @@ export class ApiError extends Error {
   code: ApiErrorCode;
   status: number;
   detail?: string;
+  errorCode?: string;
 
-  constructor(code: ApiErrorCode, status: number, detail?: string) {
+  constructor(code: ApiErrorCode, status: number, detail?: string, errorCode?: string) {
     super(detail ?? code);
     this.code = code;
     this.status = status;
     this.detail = detail;
+    this.errorCode = errorCode;
   }
 }
 
@@ -22,11 +24,19 @@ async function parse<T>(response: Response): Promise<T> {
     data = undefined;
   }
   if (!response.ok) {
-    const detail =
-      data && typeof data === "object" && "detail" in data && typeof (data as { detail: unknown }).detail === "string"
-        ? (data as { detail: string }).detail
-        : undefined;
-    throw new ApiError(detail ? "backend" : "http", response.status, detail);
+    let detail: string | undefined;
+    let errorCode: string | undefined;
+    if (data && typeof data === "object" && "detail" in data) {
+      const raw = (data as { detail: unknown }).detail;
+      if (typeof raw === "string") {
+        detail = raw;
+      } else if (raw && typeof raw === "object") {
+        const obj = raw as { message?: unknown; code?: unknown };
+        if (typeof obj.message === "string") detail = obj.message;
+        if (typeof obj.code === "string") errorCode = obj.code;
+      }
+    }
+    throw new ApiError(detail ? "backend" : "http", response.status, detail, errorCode);
   }
   if (data === undefined) throw new ApiError("json", response.status);
   return data as T;
