@@ -101,6 +101,8 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+export type NavIntent = { type: "configs-new" } | { type: "providers-create-return" };
+
 export const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 export function findNavItem(id: string): NavItem {

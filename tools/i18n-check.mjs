@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const srcRoot = path.join(root, "frontend", "src");
-const dictPath = path.join(srcRoot, "i18n", "dict.json");
+const dictPath = path.join(srcRoot, "i18n");
 const frontendPkg = path.join(root, "frontend", "package.json");
 
 const requireFromFrontend = createRequire(pathToFileURL(frontendPkg));
@@ -32,7 +32,17 @@ function normalize(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 
-const dictJson = JSON.parse(fs.readFileSync(dictPath, "utf8"));
+const dictJson = fs
+  .readdirSync(dictPath)
+  .filter((name) => /^dict.*\.json$/.test(name))
+  .map((name) => JSON.parse(fs.readFileSync(path.join(dictPath, name), "utf8")))
+  .reduce(
+    (merged, item) => ({
+      dict: { ...merged.dict, ...(item.dict || {}) },
+      patterns: [...merged.patterns, ...(item.patterns || [])],
+    }),
+    { dict: {}, patterns: [] },
+  );
 const exactKeys = new Set(Object.keys(dictJson.dict).map(normalize));
 const patternKeys = new Set((dictJson.patterns || []).map(([zh]) => normalize(zh)));
 

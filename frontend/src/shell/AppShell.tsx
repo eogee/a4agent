@@ -3,8 +3,9 @@ import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PageHeader } from "@/components/PageHeader";
-import { findNavItem } from "@/config/nav";
+import { findNavItem, type NavIntent } from "@/config/nav";
 import { ConfigsPage } from "@/features/configs/ConfigsPage";
+import { ProvidersPage } from "@/features/providers/ProvidersPage";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Footer } from "./Footer";
@@ -16,6 +17,7 @@ export function AppShell() {
   const [active, setActive] = useState("configs");
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [intent, setIntent] = useState<NavIntent | undefined>(undefined);
   const current = findNavItem(active);
 
   useEffect(() => {
@@ -26,10 +28,34 @@ export function AppShell() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const navigate = (id: string) => {
+  const navigate = (id: string, nextIntent?: NavIntent) => {
     setActive(id);
+    setIntent(nextIntent);
     setDrawerOpen(false);
   };
+
+  const content = (() => {
+    if (active === "configs") {
+      return (
+        <ConfigsPage
+          intent={intent}
+          onConsumeIntent={() => setIntent(undefined)}
+          onNavigate={navigate}
+        />
+      );
+    }
+    if (active === "providers") {
+      return (
+        <ProvidersPage
+          startCreate={intent?.type === "providers-create-return"}
+          returnToConfig={intent?.type === "providers-create-return"}
+          onConsumeStart={() => setIntent(undefined)}
+          onCreatedReturn={() => navigate("configs", { type: "configs-new" })}
+        />
+      );
+    }
+    return <TabPlaceholder wf={current.wf} />;
+  })();
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background">
@@ -95,7 +121,7 @@ export function AppShell() {
           <OverlayScrollbar className="h-full">
             <div className="mx-auto w-full max-w-[1200px] px-4 pb-6 md:px-6">
               <PageHeader title={t(current.label)} description={t(current.description)} />
-              {active === "configs" ? <ConfigsPage /> : <TabPlaceholder wf={current.wf} />}
+              {content}
             </div>
           </OverlayScrollbar>
         </div>

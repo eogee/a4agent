@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { NAV_GROUPS, type NavItem } from "@/config/nav";
+import { useUpdater } from "@/features/update/UpdateProvider";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,10 @@ function LangSeg() {
             ? "bg-accent font-medium text-accent-foreground"
             : "text-muted-foreground hover:bg-muted",
         )}
-        onClick={() => setLang("zh")}
+        onClick={() => {
+          setLang("zh");
+          toast.dismiss();
+        }}
       >
         中
       </button>
@@ -36,7 +40,10 @@ function LangSeg() {
             ? "bg-accent font-medium text-accent-foreground"
             : "text-muted-foreground hover:bg-muted",
         )}
-        onClick={() => setLang("en")}
+        onClick={() => {
+          setLang("en");
+          toast.dismiss();
+        }}
       >
         EN
       </button>
@@ -60,6 +67,7 @@ export function Sidebar({
   onClose?: () => void;
 }) {
   const { lang, setLang, t, fmt } = useI18n();
+  const { checkUpdate } = useUpdater();
 
   const quit = async () => {
     const api = window.pywebview?.api;
@@ -196,7 +204,10 @@ export function Sidebar({
               size="icon-sm"
               title={t("语言")}
               aria-label={t("语言")}
-              onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+              onClick={() => {
+                setLang(lang === "zh" ? "en" : "zh");
+                toast.dismiss();
+              }}
             >
               <Languages aria-hidden />
             </Button>
@@ -206,7 +217,7 @@ export function Sidebar({
               size="icon-sm"
               title={t("检查更新")}
               aria-label={t("检查更新")}
-              onClick={() => toast(fmt("该页将在 {0} 中迁移", "WF1"))}
+              onClick={() => void checkUpdate(false)}
             >
               <RefreshCw aria-hidden />
             </Button>
@@ -232,7 +243,7 @@ export function Sidebar({
               variant="ghost"
               size="sm"
               className="w-full justify-start px-2 font-normal text-muted-foreground"
-              onClick={() => toast(fmt("该页将在 {0} 中迁移", "WF1"))}
+              onClick={() => void checkUpdate(false)}
             >
               <RefreshCw aria-hidden />
               {t("检查更新")}

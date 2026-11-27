@@ -1,9 +1,10 @@
-import dictJson from "./dict.json";
+import base from "./dict.json";
+import wf1 from "./dict.wf1.json";
 
 export type Lang = "zh" | "en";
 
-const DICT: Record<string, string> = dictJson.dict;
-const PATTERNS = dictJson.patterns as Array<[string, string]>;
+const DICT: Record<string, string> = { ...base.dict, ...wf1.dict };
+const PATTERNS = [...base.patterns, ...wf1.patterns] as Array<[string, string]>;
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
