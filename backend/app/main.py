@@ -22,10 +22,10 @@ logger = logging.getLogger(__name__)
 
 
 def _frontend_dir() -> Path:
-    """定位前端目录：打包后用 sys._MEIPASS，开发时用项目根。"""
+    """定位前端目录：打包后用 _MEIPASS（内含 Vite 产物），开发时用 frontend/dist。"""
     if getattr(sys, "frozen", False):
         return Path(getattr(sys, "_MEIPASS", ".")) / "frontend"
-    return Path(__file__).resolve().parent.parent.parent / "frontend"
+    return Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 
 
 class _FrontendStatic(StaticFiles):

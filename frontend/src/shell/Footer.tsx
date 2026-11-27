@@ -1,0 +1,119 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { useI18n } from "@/i18n";
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function Footer() {
+  const { t, fmt } = useI18n();
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/v1/status")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { version?: string } | null) => {
+        if (!cancelled && data?.version) setVersion(data.version);
+      })
+      .catch(() => {
+        /* 状态接口不可用时版本显示占位 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const copy = async (value: string) => {
+    if (await copyText(value)) toast(fmt("已复制：{0}", value));
+  };
+
+  const placeholder = () => toast(fmt("该页将在 {0} 中迁移", "WF1"));
+
+  return (
+    <footer className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-border bg-card px-4 py-1.5 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1">
+        <span className="font-medium text-foreground">a4agent</span>
+        <button
+          type="button"
+          className="text-success-strong transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          title={t("版本与更新")}
+          onClick={placeholder}
+        >
+          {version ? `v${version}` : "—"}
+        </button>
+      </span>
+      <span aria-hidden>·</span>
+      <a
+        href="https://eogee.com"
+        target="_blank"
+        rel="noopener"
+        className="transition-colors hover:text-foreground"
+      >
+        {t("官网 eogee.com")}
+      </a>
+      <span aria-hidden>·</span>
+      <a
+        href="https://eogee.com/article/83"
+        target="_blank"
+        rel="noopener"
+        className="transition-colors hover:text-foreground"
+      >
+        {t("使用文档")}
+      </a>
+      <span aria-hidden>·</span>
+      <a
+        href="https://github.com/eogee/a4agent"
+        target="_blank"
+        rel="noopener"
+        className="transition-colors hover:text-foreground"
+      >
+        github.com/eogee/a4agent
+      </a>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        className="transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onClick={placeholder}
+      >
+        {t("问题反馈")}
+      </button>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        className="transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        title={t("复制 QQ 号")}
+        onClick={() => void copy("3886370035")}
+      >
+        QQ 3886370035
+      </button>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        className="transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        title={t("复制微信号")}
+        onClick={() => void copy("eogee2022")}
+      >
+        {t("微信")} eogee2022
+      </button>
+    </footer>
+  );
+}

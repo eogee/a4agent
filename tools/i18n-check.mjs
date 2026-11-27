@@ -1,163 +1,133 @@
-/* i18n 覆盖率自检：
- *   1) 从 frontend 源码里抽出「中文文案片段」（字符串字面量 + HTML 文本 + 常见属性）；
- *   2) 在沙箱里加载 frontend/js/i18n.js，逐条问它译成英文后是否还是中文；
- *   3) 打印漏译清单，退出码非 0 便于挂到 CI。
+/* i18n 覆盖率自检（React 版）：
+ *   1) 用 TypeScript 编译器 API 扫描 frontend/src 下的 ts/tsx（跳过测试与 d.ts）；
+ *   2) 抽出所有含中文的字符串字面量、JSX 文本与属性值；
+ *   3) 逐条查 frontend/src/i18n/dict.json：精确词条或句式模板命中才算通过；
+ *   4) 打印漏译清单，退出码非 0 便于挂到 CI。
+ *
+ * 约定：
+ * - 界面文案一律「中文原文」为键：t("配置方案") / fmt("该页将在 {0} 中迁移", wf)；
+ * - 动态句式必须登记在 dict.json 的 patterns 中，禁止用模板字符串拼中文；
+ * - 用户数据、后端 message、品牌/路径/模型名不需翻译，也不应进入本扫描的漏译清单；
+ * - data-i18n-skip 子树整体跳过（例如「中 / EN」语言切换）。
  *
  * 用法： node tools/i18n-check.mjs
- * 说明：源码里「文案 + 变量」拼出来的整句，抽出的是碎片，必然报未命中；
- *       这类以 PATTERNS 通配规则兜底，最终以运行时 window.i18n.audit() 为准。
  */
-import fs from 'node:fs';
-import vm from 'node:vm';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const FILES = [
-  'frontend/index.html',
-  'frontend/js/app.js',
-  'frontend/js/llama.js',
-  'frontend/js/tasks.js',
-  'frontend/js/loops.js',
-  'frontend/js/skillpick.js',
-  'frontend/js/phone.js',
-  'frontend/js/dirpicker.js',
-  'frontend/js/devices.js',
-];
+const srcRoot = path.join(root, "frontend", "src");
+const dictPath = path.join(srcRoot, "i18n", "dict.json");
+const frontendPkg = path.join(root, "frontend", "package.json");
+
+const requireFromFrontend = createRequire(pathToFileURL(frontendPkg));
+const ts = requireFromFrontend("typescript");
+
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const SKIP_DIRS = new Set(["node_modules", "dist", "__tests__"]);
 
-/* ---------- 抽取 ---------- */
-function prevCode(src, i) {
-  while (i >= 0 && /\s/.test(src[i])) i--;
-  return i >= 0 ? src[i] : '';
+function normalize(text) {
+  return text.replace(/\s+/g, " ").trim();
 }
 
-function nextCode(src, i) {
-  while (i < src.length && /\s/.test(src[i])) i++;
-  return i < src.length ? src[i] : '';
+const dictJson = JSON.parse(fs.readFileSync(dictPath, "utf8"));
+const exactKeys = new Set(Object.keys(dictJson.dict).map(normalize));
+const patternKeys = new Set((dictJson.patterns || []).map(([zh]) => normalize(zh)));
+
+function hasTranslation(text) {
+  const key = normalize(text);
+  return exactKeys.has(key) || patternKeys.has(key);
 }
 
-function* literals(src) {
-  let i = 0;
-  const n = src.length;
-  while (i < n) {
-    const c = src[i];
-    if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
-    if (c === '/' && src[i + 1] === '*') {
-      i += 2;
-      while (i + 1 < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
-      i += 2;
+function collectFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      collectFiles(path.join(dir, entry.name), out);
       continue;
     }
-    if (c === "'" || c === '"' || c === '`') {
-      const q = c;
-      const before = prevCode(src, i - 1);
-      i++;
-      const buf = [];
-      while (i < n) {
-        const ch = src[i];
-        if (ch === '\\') { buf.push(src.slice(i, i + 2)); i += 2; continue; }
-        if (ch === q) { i++; break; }
-        if (ch === '\n' && q !== '`') break;
-        buf.push(ch);
-        i++;
-      }
-      // 与 '+' 相邻的字面量是「文案 + 变量」的碎片，交给运行时通配规则处理
-      const after = nextCode(src, i);
-      const concat = before === '+' || after === '+';
-      yield { text: buf.join(''), concat };
-      continue;
-    }
-    i++;
-  }
-}
-
-const ATTR = /\b(?:title|placeholder|alt|aria-label|data-tip)\s*=\s*"([^"]*)"/g;
-
-/* HTML 源文件的标签间文本节点与属性：literals() 只认 JS 引号字面量，
- * index.html 里 <li>设备</li> 这类纯文本节点此前是收集盲区（2026-11-15
- * 实测漏报「设备」标签页），.html 文件改走本收集器。 */
-function* htmlSegments(src) {
-  const cleaned = src
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '');
-  for (const m of cleaned.matchAll(ATTR)) {
-    if (CJK.test(m[1])) yield { text: m[1], concat: false };
-  }
-  for (const m of cleaned.matchAll(/>([^<>]+)</g)) {
-    const p = m[1].trim();
-    if (CJK.test(p)) yield { text: p, concat: false };
-  }
-}
-
-function segments(lit) {
-  const out = [];
-  for (const m of lit.matchAll(ATTR)) if (CJK.test(m[1])) out.push(m[1]);
-  const text = lit.replace(/<[^>]*>/g, '\n');
-  for (const part of text.split('\n')) {
-    const p = part.trim();
-    if (CJK.test(p)) out.push(p);
+    const file = path.join(dir, entry.name);
+    if (!/\.(ts|tsx|js|jsx)$/.test(entry.name)) continue;
+    if (/\.d\.ts$/.test(entry.name)) continue;
+    if (/\.test\.(ts|tsx|js|jsx)$/.test(entry.name)) continue;
+    out.push(file);
   }
   return out;
 }
 
-function clean(seg) {
-  return seg
-    .replace(/\\\\/g, '\\')          // 源码里的转义反斜杠还原成运行时的单个
-    .replace(/^["'>]+/, '')          // 抽取时带上的标签残渣
-    .replace(/["']?$/, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/\s+/g, ' ')
-    .trim();
+const misses = [];
+let checked = 0;
+
+function report(file, sourceFile, node, text, reason) {
+  const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  misses.push({
+    file: path.relative(root, file),
+    line: pos.line + 1,
+    column: pos.character + 1,
+    text: normalize(text),
+    reason,
+  });
 }
 
-/* ---------- 加载 i18n.js ---------- */
-const noop = () => {};
-const ctx = {
-  console,
-  setTimeout,
-  navigator: { language: 'en-US' },
-  localStorage: { getItem: () => 'en', setItem: noop },
-  MutationObserver: null,
-  requestAnimationFrame: (f) => f(),
-  document: {
-    readyState: 'complete',
-    documentElement: { classList: { add: noop, remove: noop }, setAttribute: noop },
-    addEventListener: noop,
-    body: null,
-    getElementById: () => null,
-    createTreeWalker: () => ({ nextNode: () => null }),
-    querySelectorAll: () => [],
-  },
-  NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
-};
-ctx.window = ctx;
-ctx.globalThis = ctx;
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(root, 'frontend/js/i18n.js'), 'utf8'), ctx);
-const t = ctx.i18n.t;
+function scanFile(file) {
+  const source = fs.readFileSync(file, "utf8");
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
 
-/* ---------- 比对 ---------- */
-const IGNORE = /^(中|EN|Language \/ 语言|中文)$/;  // 语言开关本身固定双语，不参与翻译
-const seen = new Set();
-const missing = [];
-let skipped = 0;
-for (const f of FILES) {
-  const src = fs.readFileSync(path.join(root, f), 'utf8');
-  const collector = f.endsWith('.html') ? htmlSegments(src) : literals(src);
-  for (const lit of collector) {
-    if (lit.concat) { skipped++; continue; }
-    for (const raw of segments(lit.text)) {
-      const seg = clean(raw);
-      if (!seg || !CJK.test(seg) || IGNORE.test(seg) || seen.has(seg)) continue;
-      seen.add(seg);
-      const out = t(seg);
-      if (out === seg) missing.push(`${f}: ${seg}`);
-    }
+  function checkText(node, text) {
+    if (!CJK.test(text)) return;
+    const normalized = normalize(text);
+    if (!normalized) return;
+    checked += 1;
+    if (!hasTranslation(normalized)) report(file, sourceFile, node, normalized, "未登记词条");
   }
+
+  function visit(node) {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      const skip = opening.attributes.properties.some(
+        (prop) => prop.name && prop.name.getText(sourceFile) === "data-i18n-skip",
+      );
+      if (skip) return;
+    }
+
+    if (ts.isJsxText(node)) {
+      checkText(node, node.text);
+      return;
+    }
+
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      checkText(node, node.text);
+      return;
+    }
+
+    if (ts.isTemplateExpression(node)) {
+      const parts = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)];
+      const cjkPart = parts.find((part) => CJK.test(part));
+      if (cjkPart) {
+        report(file, sourceFile, node, cjkPart, "模板字符串含中文，请改用 t()/fmt()");
+      }
+      ts.forEachChild(node, visit);
+      return;
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
 }
 
-console.log(`检查 ${seen.size} 条独立文案（另有 ${skipped} 处拼接碎片由通配规则兜底），未命中字典 ${missing.length} 条`);
-for (const m of missing) console.log('  -', m);
-process.exitCode = missing.length ? 1 : 0;
+const files = collectFiles(srcRoot);
+for (const file of files) scanFile(file);
+
+if (misses.length) {
+  console.error(`i18n 未命中 ${misses.length} 条（共检查 ${checked} 条含中文文案）：`);
+  for (const miss of misses) {
+    console.error(`  ${miss.file}:${miss.line}:${miss.column}  ${miss.reason}：${miss.text}`);
+  }
+  process.exit(1);
+}
+
+console.log(`i18n 检查通过：${files.length} 个文件，${checked} 条含中文文案，未命中 0。`);
