@@ -57,6 +57,11 @@ def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db)):
         working_dir = str(folder)
     # 技能校验在建行之前（失败 422、不入库）；通过后把快照 JSON 存进任务行
     skills = skill_snapshot(body.skills, workdir=working_dir)
+    # 锁定模型（仅 DSH）：与循环任务同一口径——格式/存在性校验不过直接 422
+    try:
+        model_lock = task_engines.validate_model_lock(body.tool, body.model)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
     active = crud.get_active_config(db)
     # HTTP 引擎（OpenCode）自带自己的模型与凭据体系（用户在 OpenCode 里配），
     # 不走 a4agent 的配置方案：要求用户先切换一个生效方案，对它毫无意义，
@@ -72,7 +77,8 @@ def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db)):
     else:
         api_key = ""
     result = task_precheck.run(db, body.tool, active.provider if needs_local_config else None,
-                               api_key, active.model if active else "")
+                               api_key, active.model if active else "",
+                               model_lock=model_lock)
     if not result["ok"]:
         # 预检失败不入队也不落列表行：422 的 detail 由前端弹窗原样展示，
         # 保持一句话可执行的原因
@@ -84,8 +90,10 @@ def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db)):
         working_dir=working_dir,
         timeout_seconds=body.timeout_seconds or task_runner.DEFAULT_TIMEOUT_SECONDS,
         status=task_runner.PENDING,
-        config_id=active.id if active else None,
-        model=(active.model if active else "") or "",
+        # 锁定了模型时不再挂接生效方案（与循环任务的落库口径一致）
+        config_id=active.id if active and not model_lock else None,
+        model=model_lock or ((active.model if active else "") or ""),
+        model_lock=model_lock,
         precheck_result=json.dumps(result, ensure_ascii=False),
         precheck_ms=result["ms"],
         error_summary="",

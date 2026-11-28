@@ -220,7 +220,7 @@ MCP 管理页：九端 server 同卡片视图聚合，传输类型、功能介�
 
 「本地模型」页签把 llama.cpp 的 `llama-server` 封装为一键启动的 **OpenAI 兼容 API 服务**：装哪个引擎、选哪个模型、给什么参数，全程可视化操作。
 
-**引擎版本**：llama.cpp **b11719**（2026-10-18 nightly，钉死在 `backend/app/llama/catalog.py`，单一事实来源）。该版本的 `llama-server` 包含决策模型端点，因此下方能力可用。
+**引擎版本**：llama.cpp **b12815**（2026-11-27 nightly，钉死在 `backend/app/llama/catalog.py`，单一事实来源）。该版本的 `llama-server` 包含决策模型端点，因此下方能力可用。
 
 ### 决策模型（System One）
 
@@ -235,10 +235,10 @@ MCP 管理页：九端 server 同卡片视图聚合，传输类型、功能介�
 
   | 引擎包 | 适用显卡 | 体积 | 最低驱动 |
   |---|---|---|---|
-  | CUDA 13.4 | NVIDIA（性能优先） | 552 MB | 580 |
-  | CUDA 12.4 | NVIDIA（兼容旧驱动） | 628 MB | 550 |
-  | Vulkan | NVIDIA / AMD / Intel 独显与核显 | 31 MB | 无 |
-  | CPU | 无可用显卡时的兜底 | 18 MB | 无 |
+  | CUDA 13.5 | NVIDIA（性能优先） | 659 MB | 580 |
+  | CUDA 12.4 | NVIDIA（兼容旧驱动） | 762 MB | 550 |
+  | Vulkan | NVIDIA / AMD / Intel 独显与核显 | 39 MB | 无 |
+  | CPU | 无可用显卡时的兜底 | 25 MB | 无 |
 
   也支持**离线安装**（指定含 `llama-server.exe` 的目录）或暂时跳过；CUDA 引擎 = 主包 + cudart 运行库包，下载后自动解压合并
 - **一个后端一套引擎，设置页可切换**：引擎装进 `%LOCALAPPDATA%\Programs\a4agent-<后端>\engine`，重下某个后端不会覆盖另一个后端正在用的引擎；实际在跑的后端按目录里的 DLL 识别（`ggml-cuda` > `ggml-vulkan` > `ggml-cpu`）并显示在顶栏，「本地模型」设置页的**引擎后端**对比表（自动 / CUDA / Vulkan / CPU 并排显示状态、适配与操作）已装的点「使用」，未装的直接给下载入口，切换下次启动服务生效

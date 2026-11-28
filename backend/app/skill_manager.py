@@ -41,7 +41,7 @@ from .env_compat import env_first
 
 logger = logging.getLogger(__name__)
 
-TOOLS = ("claude", "codex", "dsh", "zcode", "pi", "qoder", "opencode", "workbuddy", "trae")
+TOOLS = ("qoder", "dsh", "zcode", "pi", "codex", "claude", "opencode", "workbuddy", "trae")
 TOOL_LABELS = {
     "claude": "Claude",
     "codex": "Codex",

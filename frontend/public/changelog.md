@@ -1,3 +1,51 @@
+# a4agent v0.8.0（任务下发七端全打通 / Task dispatch works across all seven engines）
+
+**下载对应平台的安装包 / Download for your platform：**
+
+Windows：a4agent-setup-0.8.0.exe——九端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+
+Windows: a4agent-setup-0.8.0.exe — the nine-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+
+**v0.8.0 更新内容：**
+
+任务下发全链路修复（核心）——修复一个影响所有 npm 壳引擎的关键缺陷：经 `.CMD` 壳转发时 cmd.exe 按行解析，**多行提示词在第一个换行处被截断**、壳后的 `--mode json` 等参数全部丢失（带技能的任务连用户正文都送不到模型）。现在 pi / dsh / claude / codex 一律解包为 node 或目标 exe 直连启动，彻底绕开 cmd.exe（同时消除 `<` `%` 等元字符隐患），解包失败时自动折叠换行为单行兜底。随后七端逐一打通并实测：① 应用启动时按生效配置自动拉起本地翻译代理，并把代理 token 同步到 Claude/Codex 配置（此前重启后需手动再切一次配置，否则预检 90s 超时或 401）；② 引擎环境剔除指向已死本机端口的 HTTP(S)_PROXY（死代理会把 CLI 联网重试拖死）；③ Codex 补 `--skip-git-repo-check`（主目录非 git 仓库时新版 Codex 拒启）；④ Pi 免审批参数由已移除的 `--yolo` 改为 `--approve`；⑤ Qoder 子进程剔除继承自 Qoder IDE 的 SDK entrypoint 环境变量；⑥ ZCode 补内置 provider 模板定位，并对个人 provider 配置的「同 id 旧规则冲突」与「当前供应商排序」生成运行时覆盖层（不改用户文件）；⑦ 手工下发支持 DSH 锁定模型（provider/model，与循环任务同口径）；⑧ 预检改为文件捕获 + 超时杀进程树，修复引擎超时后下发请求挂死。
+
+本地模型——llama.cpp 引擎升级 **b12815**（2026-11-27 nightly；CUDA 包升到 13.5，体积以设置页下载表为准）；移除强制 `--reasoning off --reasoning-budget 0`，思考链恢复模型/模板默认（需要关闭时用「高级参数」追加）；切换引擎后端不会覆盖其它后端已装的引擎。
+
+技能 / MCP——工具列表顺序调整为 Qoder 优先（后端与前端一致），配置方案页的目标端徽章统一样式；侧栏活动位更换。
+
+质量门槛——后端全量 **855** 测试通过；i18n 检查未命中 0；本机七端（Claude / Codex / DSH / Pi / ZCode / Qoder / OpenCode）任务下发实测全部成功，含技能挂载注入/回收、取消与模型锁路径。
+
+**What's new in v0.8.0:**
+
+Task dispatch, end to end — fixed a critical defect affecting every npm-shim engine: when a prompt passes through a `.CMD` shim, cmd.exe parses line by line, so **multi-line prompts were truncated at the first newline** and flags after the shim (`--mode json`, etc.) were lost (skill tasks never delivered their user text to the model). pi / dsh / claude / codex are now unwrapped and launched directly as node or the target exe, bypassing cmd.exe entirely (also removing `<` / `%` metacharacter hazards), with a newline-collapsing fallback. All seven engines were then fixed and verified: (1) the local translation proxy auto-starts at launch and its token is synced into the Claude/Codex configs; (2) engine env drops dead loopback HTTP(S)_PROXY entries; (3) Codex gains `--skip-git-repo-check`; (4) Pi's approval flag moves to `--approve`; (5) the Qoder child drops the inherited SDK-entrypoint env var; (6) ZCode locates its built-in provider template and generates per-run overlays for conflicting personal provider rules and provider ordering (user files untouched); (7) manual dispatch can lock the DSH model; (8) precheck captures output via temp files and kills the process tree on timeout.
+
+Local models — llama.cpp engine upgraded to **b12815** (2026-11-27 nightly; CUDA pack moved to 13.5); the forced `--reasoning off` is gone, restoring the model/template default thinking behavior (append flags via "advanced args" if you need it off); per-backend engines still never overwrite each other.
+
+Skills / MCP — tool ordering puts Qoder first (backend and frontend in lockstep), unified target badges on the Configs page, refreshed sidebar activity slot.
+
+Quality — full backend suite of **855** tests green; i18n check with zero misses; all seven engines verified end to end on a real machine, including skill mount/unmount, cancel, and model-lock paths.
+
+---
+
+# a4agent v0.7.4（任务下发全引擎修复 / Task dispatch engine fixes）
+
+**下载对应平台的安装包 / Download for your platform：**
+
+Windows：a4agent-setup-0.7.4.exe——九端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+
+Windows: a4agent-setup-0.7.4.exe — the nine-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+
+**v0.7.4 更新内容：**
+
+任务下发修复——本版打通各引擎的真实可用性：① 应用启动时按生效配置自动拉起本地翻译代理，并同步代理 token 到 Claude/Codex 配置（此前重启后必须手动再切一次配置，否则预检 90s 超时或 401）；② Codex 补 `--skip-git-repo-check`（无头任务在主目录执行时新版 codex 直接拒启）；③ Pi 免审批参数从已移除的 `--yolo` 改为 `--approve`；④ Qoder 子进程剔除继承自 Qoder IDE 的 SDK entrypoint 环境变量（避免被切进 stream-json 模式拒绝 `-p`）；⑤ ZCode 补内置 provider 模板定位，并对个人 provider 配置的「同 id 旧规则冲突」生成运行时覆盖层（不改用户文件）；⑥ 手工下发支持 DSH 锁定模型（provider/model，与循环任务同口径，表单新增输入框）；⑦ 预检改为文件捕获 + 超时杀进程树，修复个别引擎超时后请求挂死的问题
+
+**What's new in v0.7.4:**
+
+Task-dispatch fixes — (1) the local translation proxy now auto-starts at app launch and its token is synced into the Claude/Codex configs (previously you had to re-switch a config after every restart, otherwise precheck timed out at 90s or returned 401); (2) Codex gains `--skip-git-repo-check` (new codex refuses to start in a non-git home directory); (3) Pi's approval flag moves from the removed `--yolo` to `--approve`; (4) the Qoder child process drops the inherited SDK-entrypoint env var; (5) ZCode locates its built-in provider template and generates a per-run overlay for conflicting personal provider rules (user files untouched); (6) manual dispatch can lock the DSH model (`provider/model`, same semantics as scheduled tasks); (7) precheck now captures output via temp files and kills the process tree on timeout.
+
+---
+
 # a4agent v0.7.2（设备运行时 node 0.5.1 + 九端支持 + 配对 toast 与多实例 / Runtime node 0.5.1, nine-tool support, pairing toast & multi-instance）
 
 **下载对应平台的安装包 / Download for your platform：**

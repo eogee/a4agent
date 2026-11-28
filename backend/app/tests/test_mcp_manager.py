@@ -182,7 +182,7 @@ def test_discover_aggregates_across_tools_and_masks_env(env):
     g = groups["open-web"]
     assert g["end_count"] == 2
     assert g["duplicate"] is True
-    assert g["ends"] == ["claude", "dsh"]
+    assert g["ends"] == ["dsh", "claude"]
     # copies 中的 env 已脱敏
     for c in g["copies"]:
         assert all(v == mcp_manager.MASK for v in c["env"].values())
@@ -205,7 +205,7 @@ def test_discover_projects_only_include_ones_with_servers(env):
     groups = {g["name"]: g for g in projects["proj-a"]["servers"]}
     assert set(groups) == {"deploy"}
     assert groups["deploy"]["end_count"] == 2
-    assert groups["deploy"]["ends"] == ["claude", "codex"]
+    assert groups["deploy"]["ends"] == ["codex", "claude"]
 
 
 def test_dsh_patch_preserves_non_managed_entries(env):
@@ -255,7 +255,7 @@ def test_discover_includes_zcode_global_and_project(env):
     groups = {g["name"]: g for g in data["global"]}
     assert "git-mcp" in groups
     assert groups["git-mcp"]["end_count"] == 2
-    assert groups["git-mcp"]["ends"] == ["claude", "zcode"]
+    assert groups["git-mcp"]["ends"] == ["zcode", "claude"]
 
     projects = {p["project"]: p for p in data["projects"]}
     assert "proj-z" in projects
@@ -1154,7 +1154,7 @@ def test_discover_includes_pi_global_and_project(env):
     assert data["capability"]["pi"] == ["http", "stdio"]
 
     groups = {g["name"]: g for g in data["global"]}
-    assert groups["sentry"]["ends"] == ["claude", "pi"]
+    assert groups["sentry"]["ends"] == ["pi", "claude"]
 
     projects = {p["project"]: p for p in data["projects"]}
     assert projects["proj-pi"]["servers"][0]["name"] == "internal"
@@ -1309,7 +1309,7 @@ def test_discover_includes_qoder_global(env):
     assert data["roots"]["qoder"] == str(env["qoder_mcp"])
     assert data["capability"]["qoder"] == ["http", "sse", "stdio"]
     groups = {g["name"]: g for g in data["global"]}
-    assert groups["sentry"]["ends"] == ["claude", "qoder"]
+    assert groups["sentry"]["ends"] == ["qoder", "claude"]
 
 
 def test_qoder_read_preserves_native_keys_in_extra(env):

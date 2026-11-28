@@ -281,17 +281,13 @@ export function ConfigsPage({ intent, onConsumeIntent, onNavigate }: ConfigsPage
 
   const targetBadges = (targets: string) =>
     splitTargets(targets).map((target) => {
-      if (target === "claude") {
+      if (target === "claude" || target === "codex") {
         return (
-          <span key={target} className="rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning">
-            Claude
-          </span>
-        );
-      }
-      if (target === "codex") {
-        return (
-          <span key={target} className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-accent-foreground">
-            Codex
+          <span
+            key={target}
+            className="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground"
+          >
+            {target === "claude" ? "Claude" : "Codex"}
           </span>
         );
       }

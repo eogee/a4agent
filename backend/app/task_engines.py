@@ -87,14 +87,15 @@ _PI_STOP_MESSAGES = {
     "aborted": "任务被中断（见产出）",
 }
 # 无头模式下无人值守，必须预授权工具，否则引擎会卡在审批或直接拒绝。
-# 这三个都有官方文档承诺的 yolo / bypass 开关。
+# pi 1.6+ 已移除 --yolo（未知参数直接退出），等价开关是 --approve：
+# 仅信任本项目本地文件（项目级 skill 要它才会被加载），不涉及全局授权。
 _YOLO_FLAG = {
     "claude": ["--permission-mode", "bypassPermissions"],
     "codex": ["--sandbox", "danger-full-access"],
     "zcode": ["--mode", "yolo"],
     "qoder": ["--yolo"],
     "dsh": [],
-    "pi": ["--yolo"],
+    "pi": ["--approve"],
 }
 
 _PROBE_CACHE_SECONDS = 300
@@ -112,6 +113,56 @@ def resolve_command(tool: str) -> str | None:
     return None
 
 
+_SHIM_TARGET_SUFFIXES = (".exe", ".js", ".mjs", ".cjs")
+
+
+def _unwrap_shim(command: str) -> list | None:
+    """把 npm 的 .cmd/.bat 壳解包成真实启动命令；解不开返回 None。
+
+    **为什么必须解包**（实测 2026-11-29）：cmd.exe 处理批处理时按行解析，
+    `%*` 展开出含换行的参数会在此处断行——多行提示词只保留第一行，
+    壳后面的 `--mode json` 等参数全部丢失（pi 实测：node 收到的命令行仅
+    108 字符，正好断在提示词第一行）。直接以 node/目标 exe 启动可彻底绕开，
+    同时也免掉 `<` `>` `&` `%` 等 cmd 元字符的隐患。
+    """
+    import re as _re
+    from pathlib import Path
+
+    path = Path(command)
+    if path.suffix.lower() not in (".cmd", ".bat"):
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    launchers = [ln for ln in text.splitlines() if "%*" in ln]
+    if not launchers:
+        return None
+    launcher = launchers[-1]
+    base = str(path.parent)
+    # 有引号候选就只用引号内的（无引号正则会把引号内路径的截尾也匹配进来）
+    candidates = _re.findall(r'"([^"]+)"', launcher) or _re.findall(
+        r'(?<!["\w])([^\s"%]+\.(?:exe|js|mjs|cjs))', launcher, _re.IGNORECASE)
+    target = None
+    for token in candidates:
+        expanded = (token.strip()
+                    .replace("%~dp0", base)
+                    .replace("%dp0%", base)
+                    .replace("%DP0%", base))
+        probe_path = Path(expanded)
+        if probe_path.suffix.lower() in _SHIM_TARGET_SUFFIXES and probe_path.is_file():
+            target = probe_path
+    if target is None:
+        return None
+    if target.suffix.lower() == ".exe":
+        return [str(target)]
+    dp0_node = Path(base) / "node.exe"
+    node = str(dp0_node) if dp0_node.is_file() else shutil.which("node")
+    if not node:
+        return None
+    return [node, str(target)]
+
+
 def runtime_extra_env(tool: str) -> dict:
     """引擎子进程需要注入的附加环境变量；大多数端为空。
 
@@ -121,6 +172,217 @@ def runtime_extra_env(tool: str) -> dict:
     if tool == "qoder":
         return {"ELECTRON_RUN_AS_NODE": "1"}
     return {}
+
+
+_PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+               "http_proxy", "https_proxy", "all_proxy")
+
+
+def _drop_dead_loopback_proxy(env: dict) -> None:
+    """剔除指向「已死亡的本机代理」的代理变量。
+
+    应用可能从带代理变量的终端启动（如 Clash/IDE 内置代理端口后来重启换端口），
+    继承下来的 HTTP(S)_PROXY 指向一个不再监听的 127.0.0.1 端口；引擎（实测
+    Qoder CLI 的 config-service）会持续重试经代理的请求，90s 预检直接超时。
+    只处理回环地址：远端代理配置是用户有意设置，不动。
+    """
+    import socket
+
+    for key in _PROXY_VARS:
+        raw = str(env.get(key) or "").strip()
+        if not raw:
+            continue
+        candidate = raw if "://" in raw else f"http://{raw}"
+        host, port = _host_port_of(candidate)
+        if host not in ("127.0.0.1", "localhost", "::1") or not port:
+            continue
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(0.4)
+                alive = s.connect_ex(("127.0.0.1", int(port))) == 0
+        except OSError:
+            alive = False
+        if not alive:
+            env.pop(key, None)
+            logger.warning("引擎环境：%s 指向未监听的本机代理 %s，已剔除", key, raw)
+
+
+def _host_port_of(url: str) -> tuple:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    return (parsed.hostname or "").lower(), parsed.port
+
+
+def engine_env(tool: str) -> dict:
+    """引擎子进程的完整环境（预检与正式执行共用同一份，防止两处行为分叉）。
+
+    除继承当前进程环境外，按端修正：
+
+    - 全体：剔除指向已死本机代理的 HTTP(S)_PROXY（见 _drop_dead_loopback_proxy）。
+    - qoder：必须剔除 QODER_AGENT_SDK_ENTRYPOINT。从 Qoder IDE 终端里启动
+      a4agent 时会继承该变量，内核会切到 Agent SDK 模式并拒绝 `-p -o json`
+      （实测报 sdk_invalid_args）；无头任务是普通 CLI 调用，模式必须是 CLI。
+    - pi：显式指向 a4agent 写配置的 agent 目录，避免两侧配置位置分叉。
+    - zcode：IDE 自带内核找不到内置 provider 模板、个人 provider 配置可能
+      残留与 CLI 同 id 不同上游的旧规则（详见 zcode_runtime_env）。
+    """
+    env = dict(os.environ)
+    _drop_dead_loopback_proxy(env)
+    if tool == "qoder":
+        env.pop("QODER_AGENT_SDK_ENTRYPOINT", None)
+        env.update(runtime_extra_env("qoder"))
+    elif tool == "pi":
+        from . import config_manager
+
+        env["PI_CODING_AGENT_DIR"] = str(config_manager.pi_agent_dir())
+    elif tool == "zcode":
+        env.update(zcode_runtime_env())
+    return env
+
+
+def _zcode_api_type(kind: str) -> str:
+    kind = str(kind or "").strip().lower()
+    if kind == "anthropic":
+        return "anthropic-messages"
+    if kind in ("openai", "responses", "openai-responses"):
+        return "openai-responses"
+    return "openai-chat-completions"
+
+
+def _zcode_provider_entry(provider_id: str) -> dict:
+    """从 zcode 的 cli / v2 配置里取指定 provider 的连接信息。
+
+    两份配置都是用户侧事实来源；取第一份「apiKey 与 baseURL 齐全」的条目
+    （通常 cli 优先，v2 兜底）。
+    """
+    from . import config_manager
+
+    for doc in (config_manager.read_zcode_cli_config(), config_manager.read_zcode_v2_config()):
+        entry = (doc.get("provider") or {}).get(provider_id)
+        options = entry.get("options") if isinstance(entry, dict) else None
+        if isinstance(options, dict) and options.get("baseURL") and options.get("apiKey"):
+            return entry
+    return {}
+
+
+def _zcode_personal_overlay(personal_path: Path) -> Path | None:
+    """zcode 个人 provider 配置的运行时覆盖层；无需修正时返回 None。
+
+    两个实测事实（ZCode CLI 0.18.0）：
+
+    1. 当前模型由个人配置的 **providerOrder[0] + 该 provider 的 modelOrder[0]**
+       决定，`~/.zcode/cli/config.json` 的顶层 model 不被命令行采用——
+       provider 不在首位时，请求会发到列表第一个供应商（实测一直打到已下架的
+       OpenRouter 免费模型，报 404/过期）。
+    2. 个人规则可能残留同 id、但指向旧上游的旧规则（用户换过模板后）——
+       CLI 以个人规则为准，于是请求发到旧上游（实测 401/404）。
+
+    这里按「应用内当前 zcode 模型」生成运行时副本：把该 provider 的规则
+    纠正为 CLI 实际配置的 apiKey/baseURL，并把该 provider 置顶；
+    其余规则原样保留，**绝不改写用户文件**。
+    """
+    from . import config_manager
+
+    if not personal_path.is_file():
+        return None
+    try:
+        doc = json.loads(personal_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    cfg_doc = doc.get("config") if isinstance(doc.get("config"), dict) else {}
+    rules = (cfg_doc.get("providerConfigRules") or {}).get("providerRules")
+    if not isinstance(rules, list):
+        return None
+    model = str(config_manager.read_zcode_cli_config().get("model") or "").strip()
+    provider_id, sep, model_id = model.partition("/")
+    if not sep or not provider_id or not model_id:
+        return None
+    index = next((i for i, r in enumerate(rules)
+                  if isinstance(r, dict) and r.get("providerId") == provider_id), None)
+    if index is None:
+        return None
+
+    order = cfg_doc.get("providerOrder")
+    needs_order = not (isinstance(order, list) and order and order[0] == provider_id)
+
+    rule_cfg = rules[index].get("config") if isinstance(rules[index].get("config"), dict) else {}
+    rule_api = rule_cfg.get("api") if isinstance(rule_cfg.get("api"), dict) else {}
+    rule_base = str(rule_api.get("baseUrl") or "").rstrip("/")
+    entry = _zcode_provider_entry(provider_id)
+    options = entry.get("options") if isinstance(entry.get("options"), dict) else {}
+    expected_base = str(options.get("baseURL") or "").rstrip("/")
+    api_key = str(options.get("apiKey") or "")
+    replace_rule = bool(expected_base and api_key and rule_base != expected_base)
+    if not replace_rule and not needs_order:
+        return None
+
+    fixed = copy.deepcopy(doc)
+    if replace_rule:
+        fixed["config"]["providerConfigRules"]["providerRules"] = [
+            {
+                "providerId": provider_id,
+                "providerName": str(entry.get("name") or provider_id),
+                "config": {
+                    "group": str(rule_cfg.get("group") or "standard-personal"),
+                    "access": {"type": "api-key", "apiKey": api_key},
+                    "api": {"type": _zcode_api_type(entry.get("kind")), "baseUrl": expected_base},
+                    "personalModelIds": [model_id],
+                    "modelOrder": [model_id],
+                },
+            } if i == index else r for i, r in enumerate(rules)
+        ]
+    if needs_order and isinstance(order, list):
+        fixed["config"]["providerOrder"] = [provider_id] + [
+            item for item in order if item != provider_id
+        ]
+    from .database import get_data_dir
+
+    dest = get_data_dir() / "task_runtime" / "zcode" / "provider_config.json"
+    _atomic_write_text(dest, json.dumps(fixed, ensure_ascii=False, indent=1))
+    logger.info("zcode 个人 provider 配置需要运行时修正（置顶=%s，纠正规则=%s）：%s",
+                needs_order, replace_rule, dest)
+    return dest
+
+
+def zcode_runtime_env() -> dict:
+    """zcode 子进程的运行时环境。
+
+    1. 内置 provider 模板：IDE 自带的 zcode.cjs 按「入口文件相对位置」找
+       `resources/config/provider/zcode-builtin.json`，直接用 node 调用时
+       层级不对（实测报「无法定位 CLI ZCode Built-in Provider Config」），
+       用环境变量显式指定。
+    2. 个人 provider 配置：检测同 id 冲突并给出覆盖层路径（见上）。
+    """
+    from . import config_manager
+
+    env: dict = {}
+    runtime = resolve_runtime("zcode")
+    display = str((runtime or {}).get("display") or "")
+    cjs = Path(display) if display else None
+    if cjs is not None and cjs.is_file() and cjs.name.lower() == "zcode.cjs":
+        builtin = cjs.parent.parent / "config" / "provider" / "zcode-builtin.json"
+        if builtin.is_file():
+            env["ZCODE_BUILTIN_PROVIDER_CONFIG_FILE"] = str(builtin)
+    personal = config_manager.zcode_home() / "v2" / "provider_config.json"
+    overlay = _zcode_personal_overlay(personal)
+    if overlay is not None:
+        env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = str(overlay)
+    return env
+
+
+def validate_model_lock(tool: str, raw) -> str:
+    """校验「锁定模型」入参（仅 DSH 支持，格式 provider/model 且须存在）。
+
+    返回规范化后的模型串；非法抛 ValueError（调用方转 422）。
+    """
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    if tool != "dsh":
+        raise ValueError("当前仅 DSH 支持锁定模型")
+    resolve_dsh_model(value)
+    return value
 
 
 def _localappdata() -> Path | None:
@@ -189,7 +451,9 @@ def resolve_runtime(tool: str) -> dict | None:
             return {"display": command, "argv_prefix": [command], "env": {}}
         return None
     if command:
-        return {"display": command, "argv_prefix": [command], "env": {}}
+        # npm 的 .cmd 壳经 cmd.exe 转发会截断多行参数（见 _unwrap_shim），
+        # 能解包就直连真实 node/目标 exe；解不开仍是壳时由 build_argv 做换行折叠兜底
+        return {"display": command, "argv_prefix": _unwrap_shim(command) or [command], "env": {}}
     if tool == "zcode":
         return _zcode_ide_runtime()
     return None
@@ -558,7 +822,18 @@ def write_dsh_model_overlay(model: str, dest: Path) -> Path:
     settings = _read_yaml(config_manager.dsh_settings_path())
     settings = copy.deepcopy(settings) if isinstance(settings, dict) else {}
     settings["agent-default-model"] = {"provider": provider, "model": model_id}
-    settings["llm-pi-ai"] = {"providers": {provider: _public_provider_config(cfg)}}
+    provider_config = _public_provider_config(cfg)
+    if provider == "dots":
+        # Dots 预览接口会在长会话中偶发返回无响应体的 404，DSH 默认不重试 PI_AI_ERROR。
+        provider_config.setdefault("retryPolicy", {
+            "mode": "normal",
+            "maxRetries": 3,
+            "retryableCodes": [
+                "EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "PI_AI_ERROR",
+            ],
+            "backoff": {"initialDelayMs": 1000, "maxDelayMs": 5000, "jitterRatio": 0.1},
+        })
+    settings["llm-pi-ai"] = {"providers": {provider: provider_config}}
     settings_path = dest.with_name("settings.yaml")
     _atomic_write_text(
         settings_path,
@@ -624,6 +899,10 @@ def build_argv(tool: str, prompt: str, working_dir: str | None = None,
             "请确认已安装并在 PATH 中"
         )
     argv = [*runtime["argv_prefix"]]
+    if str(argv[0]).lower().endswith((".cmd", ".bat")):
+        # 解包失败、仍是 cmd 壳时的兜底：cmd 批处理按行解析会截断多行参数，
+        # 折叠成单行至少保证提示词完整送达（见 _unwrap_shim 的说明）
+        prompt = " ".join(str(prompt).splitlines())
 
     if tool == "claude":
         # --output-format json 返回单个 JSON 对象，产出在 result 字段；
@@ -631,11 +910,15 @@ def build_argv(tool: str, prompt: str, working_dir: str | None = None,
         argv += ["-p", prompt, "--output-format", "json"]
     elif tool == "codex":
         # exec 是官方非交互入口：进度走 stderr，只有最终消息进 stdout；
-        # --json 给 JSONL 事件流；--ephemeral 不落盘会话
+        # --json 给 JSONL 事件流；--ephemeral 不落盘会话。
+        # --skip-git-repo-check：无头任务常在工作目录=用户主目录执行（预检
+        # 固定如此），不是 git 仓库时新版 codex 直接拒绝启动
+        # （"Not inside a trusted directory"），必须显式跳过这项检查。
         argv += ["exec", "--json", "--ephemeral"]
         if working_dir:
             argv += ["-C", working_dir]
         argv += list(_YOLO_FLAG[tool])
+        argv.append("--skip-git-repo-check")
         argv.append(prompt)
         return argv
     elif tool == "zcode":

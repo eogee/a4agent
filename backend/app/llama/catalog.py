@@ -10,12 +10,12 @@ from pathlib import Path
 
 REPO_OWNER = "ggml-org"
 REPO_NAME = "llama.cpp"
-REPO_TAG = "b11719"  # 2026-10-18 nightly，资产名与体积已按 GitHub API 核对
+REPO_TAG = "b12815"  # 2026-11-27 nightly，资产名与体积已按 GitHub API 核对
 
 
 @dataclass(frozen=True)
 class EnginePack:
-    pack_id: str           # cuda134 / cuda124 / vulkan / cpu
+    pack_id: str           # cuda135 / cuda124 / vulkan / cpu
     label: str             # 显示名（不含体积）
     note: str              # 一行适配说明
     zips: tuple            # 需依次下载的官方 zip 资产名
@@ -44,25 +44,25 @@ class EnginePack:
 
 PACKS = [
     EnginePack(
-        "cuda134", "CUDA 13.4",
+        "cuda135", "CUDA 13.5",
         "NVIDIA 显卡，驱动 ≥ 580（较新驱动，性能优先）",
-        ("llama-b11719-bin-win-cuda-13.4-x64.zip", "cudart-llama-bin-win-cuda-13.4-x64.zip"),
-        int((147.9 + 403.9) * 1024 * 1024), "580", True),
+        ("llama-b12815-bin-win-cuda-13.5-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip"),
+        232681003 + 426314199, "580", True),
     EnginePack(
         "cuda124", "CUDA 12.4",
         "NVIDIA 显卡，驱动 ≥ 550（兼容旧驱动）",
-        ("llama-b11719-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"),
-        int((255.1 + 373.3) * 1024 * 1024), "550", True),
+        ("llama-b12815-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"),
+        370231708 + 391443627, "550", True),
     EnginePack(
         "vulkan", "Vulkan",
         "通用后端：NVIDIA / AMD / Intel 独显与核显均可",
-        ("llama-b11719-bin-win-vulkan-x64.zip",),
-        int(30.8 * 1024 * 1024), "", False),
+        ("llama-b12815-bin-win-vulkan-x64.zip",),
+        39329185, "", False),
     EnginePack(
         "cpu", "CPU",
         "无可用显卡时的兜底方案，速度受限",
-        ("llama-b11719-bin-win-cpu-x64.zip",),
-        int(18.8 * 1024 * 1024), "", False),
+        ("llama-b12815-bin-win-cpu-x64.zip",),
+        25351642, "", False),
 ]
 
 
@@ -74,7 +74,7 @@ def pack_url(pack: EnginePack, index: int) -> str:
     return zip_url(pack.zips[index])
 
 
-_LEGACY_PACK_IDS = {"cuda133": "cuda134"}  # 旧配置里已存过的引擎包标识映射
+_LEGACY_PACK_IDS = {"cuda133": "cuda135", "cuda134": "cuda135"}  # 旧配置里已存过的引擎包标识映射
 
 
 def find(pack_id: str | None) -> EnginePack | None:

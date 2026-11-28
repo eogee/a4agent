@@ -105,16 +105,10 @@ def _parse_skills(raw: str) -> list:
 
 
 def _model_lock(tool: str, raw) -> str:
-    value = str(raw or "").strip()
-    if not value:
-        return ""
-    if tool != "dsh":
-        raise HTTPException(422, "当前仅 DSH 支持锁定模型")
     try:
-        task_engines.resolve_dsh_model(value)
+        return task_engines.validate_model_lock(tool, raw)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
-    return value
 
 
 def loop_payload(loop: Loop, db: Session) -> dict:

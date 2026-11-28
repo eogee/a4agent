@@ -58,10 +58,219 @@ def test_build_argv_matrix(monkeypatch):
     # 别让测试去读真实的 ~/.dsh profile
     monkeypatch.setattr(task_engines, "foreign_plugin_ids", lambda path=None: [])
     pi = task_engines.build_argv("pi", "写个测试")
-    assert pi == ["pi", "-p", "写个测试", "--mode", "json", "--no-session", "--yolo"]
+    # pi 1.6+ 已无 --yolo（未知参数直接退出），免审批等价开关是 --approve
+    assert pi == ["pi", "-p", "写个测试", "--mode", "json", "--no-session", "--approve"]
     dsh = task_engines.build_argv("dsh", "写个测试")
     # dsh 不加 yolo：headless profile 本身即无头入口
     assert dsh == ["dsh", "--profile", "headless", "写个测试"]
+
+
+def _write_shim(tmp_path, *, launcher: str, extra_files: dict | None = None):
+    """在临时目录造一个 npm 风格的 .cmd 壳与目标文件。"""
+    for name, content in (extra_files or {}).items():
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    shim = tmp_path / "tool.CMD"
+    shim.write_text("@ECHO off\n" + launcher + "\n", encoding="utf-8")
+    return shim
+
+
+def test_unwrap_shim_node_script(tmp_path, monkeypatch):
+    """npm 标准壳（node + js 入口）要解包成 [node, js]，绕开 cmd.exe 换行截断。"""
+    shim = _write_shim(
+        tmp_path,
+        launcher='endLocal & "%_prog%" "%dp0%\\lib\\cli.js" %*',
+        extra_files={"node.exe": "", "lib\\cli.js": ""},
+    )
+    prefix = task_engines._unwrap_shim(str(shim))
+    assert prefix == [str(tmp_path / "node.exe"), str(tmp_path / "lib" / "cli.js")]
+
+
+def test_unwrap_shim_direct_exe(tmp_path, monkeypatch):
+    """claude 风格壳直接指向 exe：解包成该 exe。"""
+    shim = _write_shim(
+        tmp_path,
+        launcher='"%~dp0\\node_modules\\pkg\\bin\\tool.exe"   %*',
+        extra_files={"node_modules\\pkg\\bin\\tool.exe": ""},
+    )
+    prefix = task_engines._unwrap_shim(str(shim))
+    assert prefix == [str(tmp_path / "node_modules" / "pkg" / "bin" / "tool.exe")]
+
+
+def test_unwrap_shim_absolute_script(tmp_path, monkeypatch):
+    """pi 风格壳（绝对 js 路径）：解包成 [node, js]。"""
+    js = tmp_path / "custom" / "cli.js"
+    js.parent.mkdir(parents=True, exist_ok=True)
+    js.write_text("", encoding="utf-8")
+    (tmp_path / "node.exe").write_text("", encoding="utf-8")
+    shim = tmp_path / "pi.CMD"
+    shim.write_text(f'@echo off\nnode "{js}" %*\n', encoding="utf-8")
+    prefix = task_engines._unwrap_shim(str(shim))
+    assert prefix == [str(tmp_path / "node.exe"), str(js)]
+
+
+def test_build_argv_pi_multiline_prompt_kept_after_unwrap(tmp_path, monkeypatch):
+    """关键回归：多行提示词经壳传入时必须完整保留（曾经只保留第一行）。"""
+    js = tmp_path / "cli.js"
+    js.write_text("", encoding="utf-8")
+    (tmp_path / "node.exe").write_text("", encoding="utf-8")
+    shim = tmp_path / "pi.CMD"
+    shim.write_text(f'@echo off\nnode "{js}" %*\n', encoding="utf-8")
+    monkeypatch.setattr(task_engines, "resolve_command", lambda tool: str(shim))
+    argv = task_engines.build_argv("pi", "第一行\n第二行")
+    assert argv[0].lower().endswith("node.exe")
+    assert "第一行\n第二行" in argv
+    assert "--mode" in argv
+
+
+def test_build_argv_shim_fallback_collapses_newlines(tmp_path, monkeypatch):
+    """解包失败仍是 cmd 壳时，多行提示词折叠为单行，避免被 cmd 截断。"""
+    shim = _write_shim(tmp_path, launcher="node missing.js %*")
+    monkeypatch.setattr(task_engines, "resolve_command", lambda tool: str(shim))
+    monkeypatch.setattr(task_engines, "_unwrap_shim", lambda command: None)
+    argv = task_engines.build_argv("pi", "第一行\n第二行")
+    assert "第一行 第二行" in argv
+
+
+def test_build_argv_codex_skips_git_repo_check(monkeypatch):
+    """预检固定在工作目录=用户主目录执行（通常不是 git 仓库），新版 codex
+    会直接拒绝启动；--skip-git-repo-check 是无头调用的必要参数。"""
+    monkeypatch.setattr(task_engines.shutil, "which", lambda name: name)
+    argv = task_engines.build_argv("codex", "P")
+    assert "--skip-git-repo-check" in argv
+    assert argv[-1] == "P"
+
+
+def test_engine_env_qoder_drops_sdk_entrypoint(monkeypatch):
+    """从 Qoder IDE 终端启动时继承的 SDK entrypoint 变量会把内核切进
+    stream-json 模式，-p -o json 会被拒绝（sdk_invalid_args）。"""
+    monkeypatch.setenv("QODER_AGENT_SDK_ENTRYPOINT", "sdk-ts")
+    env = task_engines.engine_env("qoder")
+    assert "QODER_AGENT_SDK_ENTRYPOINT" not in env
+    assert env.get("ELECTRON_RUN_AS_NODE") == "1"
+
+
+def test_engine_env_drops_dead_loopback_proxy(monkeypatch):
+    """应用从带代理的终端启动后，代理重启换端口会让继承的变量指向死端口；
+    引擎经死代理联网会挂满预检超时（实测 Qoder config-service 重试 90s）。"""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        dead_port = s.getsockname()[1]
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{dead_port}")
+    env = task_engines.engine_env("dsh")
+    assert "HTTPS_PROXY" not in env
+
+
+def test_engine_env_keeps_remote_proxy(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://10.0.0.1:8080")
+    env = task_engines.engine_env("dsh")
+    assert env.get("HTTPS_PROXY") == "http://10.0.0.1:8080"
+
+
+def test_engine_env_pi_points_config_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("A4AGENT_PI_AGENT_DIR", str(tmp_path / "pi"))
+    env = task_engines.engine_env("pi")
+    assert env["PI_CODING_AGENT_DIR"] == str(tmp_path / "pi")
+
+
+def _write_zcode_fixture(home, *, rule_base, rule_type="openai-chat-completions"):
+    (home / "cli").mkdir(parents=True)
+    (home / "v2").mkdir(parents=True)
+    cli = {
+        "model": "pid1/deepseek-v4-flash",
+        "provider": {"pid1": {
+            "name": "opencodego", "kind": "anthropic",
+            "options": {"apiKey": "sk-new", "baseURL": "https://opencode.ai/zen/go/v1"},
+        }},
+    }
+    personal = {
+        "schemaVersion": 1,
+        "config": {
+            "providerOrder": ["pid1"],
+            "providerConfigRules": {"providerRules": [{
+                "providerId": "pid1", "providerName": "OpenRouter",
+                "config": {
+                    "group": "standard-personal",
+                    "access": {"type": "api-key", "apiKey": "sk-old"},
+                    "api": {"type": rule_type, "baseUrl": rule_base},
+                    "personalModelIds": ["inclusionai/ling-3.0-flash-sante:free"],
+                    "modelOrder": ["inclusionai/ling-3.0-flash-sante:free"],
+                },
+            }]},
+        },
+    }
+    import json as _json
+
+    (home / "cli" / "config.json").write_text(_json.dumps(cli), encoding="utf-8")
+    (home / "v2" / "config.json").write_text(_json.dumps({"provider": {}}), encoding="utf-8")
+    (home / "v2" / "provider_config.json").write_text(_json.dumps(personal), encoding="utf-8")
+    return personal
+
+
+def test_zcode_personal_overlay_fixes_conflicting_rule(tmp_path, monkeypatch):
+    """个人 provider 配置残留旧上游（同 id 不同 baseURL）时，运行时覆盖层
+    必须把它纠正为 CLI 当前配置，且不改写用户文件。"""
+    import json as _json
+    from pathlib import Path
+
+    home = tmp_path / "zcode"
+    original = _write_zcode_fixture(home, rule_base="https://openrouter.ai/api/v1/chat/completions")
+    monkeypatch.setenv("A4AGENT_ZCODE_HOME", str(home))
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(task_engines, "resolve_runtime", lambda tool: None)
+
+    env = task_engines.zcode_runtime_env()
+    overlay = env.get("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE")
+    assert overlay, "冲突未被修复"
+    rule = _json.loads(Path(overlay).read_text(encoding="utf-8"))[
+        "config"]["providerConfigRules"]["providerRules"][0]
+    assert rule["providerName"] == "opencodego"
+    assert rule["config"]["api"]["type"] == "anthropic-messages"
+    assert rule["config"]["api"]["baseUrl"] == "https://opencode.ai/zen/go/v1"
+    assert rule["config"]["access"]["apiKey"] == "sk-new"
+    assert rule["config"]["modelOrder"] == ["deepseek-v4-flash"]
+    # 用户原文件保持原样
+    kept = _json.loads((home / "v2" / "provider_config.json").read_text(encoding="utf-8"))
+    assert kept["config"]["providerConfigRules"]["providerRules"][0]["providerName"] == "OpenRouter"
+    assert original["config"]["providerConfigRules"]["providerRules"][0]["providerName"] == "OpenRouter"
+
+
+def test_zcode_personal_overlay_skips_when_consistent(tmp_path, monkeypatch):
+    home = tmp_path / "zcode"
+    _write_zcode_fixture(home, rule_base="https://opencode.ai/zen/go/v1",
+                         rule_type="anthropic-messages")
+    monkeypatch.setenv("A4AGENT_ZCODE_HOME", str(home))
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(task_engines, "resolve_runtime", lambda tool: None)
+    env = task_engines.zcode_runtime_env()
+    assert "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE" not in env
+
+
+def test_zcode_personal_overlay_hoists_active_provider(tmp_path, monkeypatch):
+    """CLI 0.18 以 providerOrder[0] 决定当前供应商：当前 provider 不在首位时，
+    必须生成「置顶」覆盖层，否则请求会打到列表第一个（实测旧 OpenRouter）。"""
+    import json as _json
+    from pathlib import Path
+
+    home = tmp_path / "zcode"
+    _write_zcode_fixture(home, rule_base="https://opencode.ai/zen/go/v1",
+                         rule_type="anthropic-messages")
+    personal = home / "v2" / "provider_config.json"
+    doc = _json.loads(personal.read_text(encoding="utf-8"))
+    doc["config"]["providerOrder"] = ["other-provider", "pid1"]
+    personal.write_text(_json.dumps(doc), encoding="utf-8")
+    monkeypatch.setenv("A4AGENT_ZCODE_HOME", str(home))
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(task_engines, "resolve_runtime", lambda tool: None)
+
+    env = task_engines.zcode_runtime_env()
+    overlay = env.get("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE")
+    assert overlay, "未生成置顶覆盖层"
+    fixed = _json.loads(Path(overlay).read_text(encoding="utf-8"))
+    assert fixed["config"]["providerOrder"][0] == "pid1"
 
 
 def test_build_argv_carries_working_dir(monkeypatch):
@@ -186,6 +395,14 @@ def test_dsh_model_lock_uses_process_only_overlay(tmp_path, monkeypatch):
     assert settings["agent-default-model"] == {"provider": "dots", "model": "dots3-note-prev"}
     assert settings["llm-pi-ai"]["providers"]["dots"]["apiKeyEnv"] == "DOTS_API_KEY"
     assert settings["llm-pi-ai"]["providers"]["dots"]["streamIdleTimeoutMs"] == 900000
+    assert settings["llm-pi-ai"]["providers"]["dots"]["retryPolicy"] == {
+        "mode": "normal",
+        "maxRetries": 3,
+        "retryableCodes": [
+            "EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "PI_AI_ERROR",
+        ],
+        "backoff": {"initialDelayMs": 1000, "maxDelayMs": 5000, "jitterRatio": 0.1},
+    }
     assert body[1]["config"] == {"provider": "dots", "model": "dots3-note-prev"}
     assert argv[-1] == "P"
 
@@ -212,6 +429,12 @@ def test_dsh_model_lock_preserves_settings_and_merges_provider(tmp_path, monkeyp
             "api": "openai-completions",
             "baseURL": "https://base.invalid/v1",
             "models": [{"id": "dots3-note-prev", "contextWindow": 512000}],
+            "retryPolicy": {
+                "mode": "normal",
+                "maxRetries": 1,
+                "retryableCodes": ["SERVER"],
+                "backoff": {"initialDelayMs": 250, "maxDelayMs": 1000, "jitterRatio": 0},
+            },
         }}},
     }]), encoding="utf-8")
     settings_path = home / "settings.yaml"
@@ -236,6 +459,12 @@ def test_dsh_model_lock_preserves_settings_and_merges_provider(tmp_path, monkeyp
     assert provider["apiKeyEnv"] == "DOTS_API_KEY"
     assert provider["baseURL"] == "https://override.invalid/v1"
     assert provider["models"][0]["id"] == "dots3-note-prev"
+    assert provider["retryPolicy"] == {
+        "mode": "normal",
+        "maxRetries": 1,
+        "retryableCodes": ["SERVER"],
+        "backoff": {"initialDelayMs": 250, "maxDelayMs": 1000, "jitterRatio": 0},
+    }
     task_engines.cleanup_dsh_model_overlay(argv)
 
 

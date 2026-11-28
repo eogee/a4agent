@@ -200,6 +200,11 @@ def _remove_status_file(status_file) -> None:
         pass
 
 
+def needs_proxy() -> bool:
+    """当前生效配置是否需要本地翻译代理（openai 上游 + claude/codex/dsh 目标）。"""
+    return _active_openai_config() is not None
+
+
 def ensure_proxy_running() -> dict:
     """确保翻译代理进程在运行，返回 {"base_url", "token"} 供写 settings.json。"""
     status_file = _status_file()
@@ -242,6 +247,59 @@ def ensure_proxy_running() -> dict:
                 pass
         time.sleep(0.5)
     raise RuntimeError("本地翻译代理启动失败，请查看日志")
+
+
+def _sync_cli_tokens(proxy: dict) -> None:
+    """把代理当前 token 同步进 a4agent 托管过的 CLI 配置。
+
+    代理在状态文件被清理后会以新 token 重启，而 Claude/Codex 的配置里仍是
+    旧 token（实测 Codex 报 401 invalid bearer token）。这里只在配置确实
+    指向该代理且 token 不一致时写入，写前备份，不碰其它字段。
+    """
+    from . import config_manager
+
+    cfg = _active_openai_config()
+    if cfg is None:
+        return
+    base = str(proxy.get("base_url") or "").rstrip("/")
+    token = str(proxy.get("token") or "")
+    if not base or not token:
+        return
+    # 不按当前 targets 收窄：托管条目是历史切换写下的（用户后来可能改了
+    # 方案的目标端），只要配置内容确实指向本代理，就应保持一致
+    settings = config_manager.read_settings()
+    env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+    if (str(env.get("ANTHROPIC_BASE_URL") or "").rstrip("/") == base
+            and env.get("ANTHROPIC_AUTH_TOKEN") != token):
+        config_manager.backup_settings()
+        settings = dict(settings)
+        settings["env"] = {**env, "ANTHROPIC_AUTH_TOKEN": token}
+        config_manager.atomic_write_settings(settings)
+        logger.info("Claude 配置中的代理 token 已同步")
+    data = config_manager.read_codex_settings()
+    providers = data.get("model_providers")
+    key = f"{config_manager.A4AGENT_PROVIDER_PREFIX}{cfg.provider.id}"
+    entry = providers.get(key) if isinstance(providers, dict) else None
+    if (isinstance(entry, dict)
+            and str(entry.get("base_url") or "").rstrip("/") == base
+            and entry.get("experimental_bearer_token") != token):
+        config_manager.backup_codex_settings()
+        providers = dict(providers)
+        providers[key] = {**entry, "experimental_bearer_token": token}
+        data = dict(data)
+        data["model_providers"] = providers
+        config_manager.atomic_write_codex_settings(data)
+        logger.info("Codex 配置中的代理 token 已同步")
+
+
+def ensure_proxy_and_sync() -> dict:
+    """确保代理在运行，并把当前 token 同步进托管过的 CLI 配置。"""
+    info = ensure_proxy_running()
+    try:
+        _sync_cli_tokens(info)
+    except Exception as e:  # noqa: BLE001 - 同步失败只记日志，不影响代理本身
+        logger.warning("同步 CLI 代理 token 失败：%s", e)
+    return info
 
 
 def is_proxy_running() -> dict:
@@ -308,32 +366,37 @@ def main() -> None:
     first = True
     last_signature = None
     started = time.time()
+    logger.info("翻译代理进程启动（pid=%s）", os.getpid())
     while True:
-        cfg = _active_openai_config()
-        if cfg is None:
-            # 拉起后 2 分钟内始终没有生效配置就退出：本进程只在切换时被拉起，
-            # 久等无配置说明主流程已放弃（如切换失败回滚），继续轮询只会留下
-            # 一个看不见的孤儿进程
-            if not first or time.time() - started > 120:
+        try:
+            cfg = _active_openai_config()
+            if cfg is None:
+                # 拉起后 2 分钟内始终没有生效配置就退出：本进程只在切换/启动时
+                # 被拉起，久等无配置说明主流程已放弃（如切换失败回滚），继续
+                # 轮询只会留下一个看不见的孤儿进程
+                if not first or time.time() - started > 120:
+                    logger.info("无生效的 OpenAI 配置，代理进程退出")
+                    break
+                time.sleep(POLL_INTERVAL)
+                continue
+
+            key = decrypt_text(cfg.api_key_encrypted)
+            if not key:
+                logger.error("当前配置「%s」的 API Key 解密失败，代理无法启动", cfg.name)
                 break
-            time.sleep(POLL_INTERVAL)
-            continue
-
-        key = decrypt_text(cfg.api_key_encrypted)
-        if not key:
-            logger.error("当前配置「%s」的 API Key 解密失败，代理无法启动", cfg.name)
-            break
-        signature = (cfg.id, cfg.provider.id, cfg.provider.api_base, cfg.model)
-        if signature != last_signature:
-            info = openai_proxy.start(cfg.provider.api_base, key, token=token)
-            token = info["token"]
-            status_file.write_text(
-                json.dumps({"pid": os.getpid(), "port": info["port"], "token": token}),
-                encoding="utf-8",
-            )
-            last_signature = signature
-
-        first = False
+            signature = (cfg.id, cfg.provider.id, cfg.provider.api_base, cfg.model)
+            if signature != last_signature:
+                info = openai_proxy.start(cfg.provider.api_base, key, token=token)
+                token = info["token"]
+                status_file.write_text(
+                    json.dumps({"pid": os.getpid(), "port": info["port"], "token": token}),
+                    encoding="utf-8",
+                )
+                last_signature = signature
+                logger.info("翻译代理已就绪：:%s", info["port"])
+            first = False
+        except Exception:  # noqa: BLE001 - 瞬时故障（DB 锁等）不得让代理进程退出
+            logger.exception("代理主循环异常，3 秒后重试")
         time.sleep(POLL_INTERVAL)
 
     openai_proxy.stop()

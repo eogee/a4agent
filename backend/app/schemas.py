@@ -215,6 +215,8 @@ class TaskCreate(BaseModel):
     tool: str = Field(pattern="^(claude|codex|zcode|qoder|dsh|pi|opencode)$", description="无头引擎")
     working_dir: Optional[str] = None
     timeout_seconds: Optional[int] = Field(default=None, ge=30, le=3600)
+    # 仅 DSH 支持：锁定本次调用使用的 provider/model（与循环任务同一字段语义）
+    model: str = Field(default="", max_length=200)
     # 上限 20：每个 skill 的描述都要占模型上下文，兼给注入/回收耗时兜底（§4.2）
     skills: list[SkillRef] = Field(default_factory=list, max_length=20)
 

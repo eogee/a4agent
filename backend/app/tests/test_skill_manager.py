@@ -118,9 +118,9 @@ def test_discover_aggregates_and_marks_duplicates(env):
     g = global_names["git-commit"]
     assert g["end_count"] == 2
     assert g["duplicate"] is True
-    assert g["ends"] == ["claude", "dsh"]
+    assert g["ends"] == ["dsh", "claude"]
     assert len(g["copies"]) == 2
-    assert g["description"] == "Claude 版提交技能"
+    assert g["description"] == "dsh 版提交技能"
 
 
 def test_discover_projects_only_include_ones_with_skills(env):
@@ -154,7 +154,7 @@ def test_discover_includes_zcode_global_and_project_roots(env):
     assert "git-commit" in global_groups
     g = global_groups["git-commit"]
     assert g["end_count"] == 2
-    assert g["ends"] == ["claude", "zcode"]
+    assert g["ends"] == ["zcode", "claude"]
 
     projects = {p["project"]: p for p in data["projects"]}
     assert "proj-zcode" in projects
@@ -516,7 +516,7 @@ def test_discover_includes_pi_global_and_project_roots(env):
 
     data = skill_manager.discover()
     global_groups = {g["name"]: g for g in data["global"]}
-    assert global_groups["git-commit"]["ends"] == ["claude", "pi"]
+    assert global_groups["git-commit"]["ends"] == ["pi", "claude"]
     assert global_groups["git-commit"]["end_count"] == 2
 
     projects = {p["project"]: p for p in data["projects"]}
@@ -613,7 +613,7 @@ def test_discover_includes_qoder_global_and_project_roots(env):
 
     data = skill_manager.discover()
     global_groups = {g["name"]: g for g in data["global"]}
-    assert global_groups["release"]["ends"] == ["claude", "qoder"]
+    assert global_groups["release"]["ends"] == ["qoder", "claude"]
 
     projects = {p["project"]: p for p in data["projects"]}
     groups = {g["name"]: g for g in projects["proj-qoder"]["skills"]}

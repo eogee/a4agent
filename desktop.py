@@ -19,6 +19,16 @@ if "--proxy-stop" in sys.argv:
     stop_proxy()
     sys.exit(0)
 
+if "--proxy" in sys.argv:
+    # 后台翻译代理进程。必须同样短路在 import webview / backend.app.main 之前：
+    # 否则冻结版的 --proxy 子进程会先完整启动应用（调度器、设备守护、启动自启
+    # 代理线程全跑一遍），自启线程又会再拉起新的 --proxy，形成递归竞争——
+    # 实测表现为代理写了状态文件随即退出、重启后自启形同虚设。
+    from backend.app.proxy_standalone import main as proxy_main
+
+    proxy_main()
+    sys.exit(0)
+
 if "--apply-update" in sys.argv:
     # 自更新应用阶段（由 updater.apply 以 DETACHED_PROCESS 独立拉起）：
     # 等待主实例退出并释放 AppMutex，然后启动安装器并立即退出。

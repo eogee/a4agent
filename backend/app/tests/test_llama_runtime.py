@@ -289,10 +289,10 @@ def test_engine_dir_for_is_backend_named(runtime, tmp_path, monkeypatch):
     from backend.app.llama import catalog
 
     monkeypatch.setattr(rt_mod, "_programs_root", lambda: tmp_path / "Programs")
-    assert runtime.engine_dir_for(catalog.find("cuda134")).name == "engine"
-    assert runtime.engine_dir_for(catalog.find("cuda134")).parts[-2] == "a4agent-cuda"
+    assert runtime.engine_dir_for(catalog.find("cuda135")).name == "engine"
+    assert runtime.engine_dir_for(catalog.find("cuda135")).parts[-2] == "a4agent-cuda"
     assert runtime.engine_dir_for(catalog.find("cuda124")) == \
-        runtime.engine_dir_for(catalog.find("cuda134"))
+        runtime.engine_dir_for(catalog.find("cuda135"))
     assert runtime.engine_dir_for(catalog.find("vulkan")).parts[-2] == "a4agent-vulkan"
     assert runtime.engine_dir_for(catalog.find("cpu")).parts[-2] == "a4agent-cpu"
 
@@ -302,7 +302,7 @@ def test_after_engine_download_switches_only_on_success(runtime, tmp_path, monke
     from backend.app.llama import catalog
 
     monkeypatch.setattr(rt_mod, "_programs_root", lambda: tmp_path / "Programs")
-    target = runtime.engine_dir_for(catalog.find("cuda134"))
+    target = runtime.engine_dir_for(catalog.find("cuda135"))
     target.mkdir(parents=True)
     (target / "llama-server.exe").write_bytes(b"x")
     (target / "ggml-cuda.dll").write_bytes(b"x")
@@ -426,9 +426,9 @@ def test_wizard_packs_reports_target_dir(runtime, tmp_path, monkeypatch):
     monkeypatch.setattr(rt_mod, "_programs_root", lambda: tmp_path / "Programs")
     monkeypatch.setattr(rt_mod.gpu, "detect", lambda: [])
     packs = {p["id"]: p for p in runtime.wizard_packs()["packs"]}
-    assert packs["cuda134"]["target_dir"].endswith("a4agent-cuda\\engine") or \
-        packs["cuda134"]["target_dir"].endswith("a4agent-cuda/engine")
-    assert packs["vulkan"]["target_dir"] != packs["cuda134"]["target_dir"]
+    assert packs["cuda135"]["target_dir"].endswith("a4agent-cuda\\engine") or \
+        packs["cuda135"]["target_dir"].endswith("a4agent-cuda/engine")
+    assert packs["vulkan"]["target_dir"] != packs["cuda135"]["target_dir"]
 
 
 def test_log_ring(runtime):

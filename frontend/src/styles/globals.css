@@ -23,6 +23,8 @@
   --color-success: var(--success);
   --color-success-strong: var(--success-strong);
   --color-warning: var(--warning);
+  --color-tool-qoder: var(--tool-qoder);
+  --color-tool-qoder-soft: var(--tool-qoder-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -51,6 +53,9 @@
   --success: #16baaa;
   --success-strong: #0f766e;
   --warning: #b0563a; /* 警示沿用陶土色族（不引入琥珀） */
+  /* Qoder 端专属配色：取自 Qoder 桌面端主题 token（墨绿文字 / 浅墨绿底） */
+  --tool-qoder: #335942;
+  --tool-qoder-soft: #d8e7e0;
   --border: #e2e8e8;
   --input: #d3d9d9;
   --ring: #16baaa;

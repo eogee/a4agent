@@ -318,8 +318,6 @@ def build_args(infer, model_path: str, host: str, port: int,
         "--alias", Path(model_path).stem,
         "--parallel", str(max(1, infer.parallel)),
         "-fa", "on" if infer.flash_attention else "off",
-        "--reasoning", "off",
-        "--reasoning-budget", "0",
         "-ctk", infer.kv_level,
         "-ctv", infer.kv_level,
     ]

@@ -99,6 +99,38 @@ def test_create_task_returns_immediately_and_queues(db, monkeypatch):
     assert out["timeout_seconds"] == task_runner.DEFAULT_TIMEOUT_SECONDS
 
 
+def test_create_task_rejects_model_lock_for_non_dsh(db):
+    _seed_config(db)
+    with pytest.raises(HTTPException) as exc:
+        tasks_api.create_task(
+            tasks_api.schemas.TaskCreate(prompt="P", tool="pi", model="dots/x"), db=db)
+    assert exc.value.status_code == 422
+    assert "DSH" in str(exc.value.detail)
+
+
+def test_create_task_stores_dsh_model_lock(db, monkeypatch):
+    """DSH 锁定模型：预检带 model_lock、行落 model_lock、不再挂接生效方案。"""
+    _seed_config(db)
+    monkeypatch.setattr(
+        task_engines, "resolve_dsh_model", lambda model: ("dots", "dots3-note-prev", {}))
+    captured = {}
+
+    def fake_run(*args, **kwargs):
+        captured.update(kwargs)
+        return dict(GOOD_PRECHECK)
+
+    monkeypatch.setattr(task_precheck, "run", fake_run)
+    out = tasks_api.create_task(
+        tasks_api.schemas.TaskCreate(prompt="P", tool="dsh", model="dots/dots3-note-prev"),
+        db=db,
+    )
+    row = db.get(AgentTask, out["id"])
+    assert captured.get("model_lock") == "dots/dots3-note-prev"
+    assert row.model_lock == "dots/dots3-note-prev"
+    assert row.model == "dots/dots3-note-prev"
+    assert row.config_id is None
+
+
 def test_create_task_blocked_by_precheck_returns_422_without_row(db, monkeypatch):
     """预检失败：422 弹窗前置提示，不入队也不落列表行。"""
     _seed_config(db)

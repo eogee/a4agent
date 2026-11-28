@@ -241,12 +241,8 @@ def test_smoke_run_passes_when_engine_answers(monkeypatch):
     """实测成功：真实跑一次拿到产出即算通过。"""
     monkeypatch.setattr(task_engines, "resolve_command", lambda tool: r"C:\bin\pi.cmd")
     monkeypatch.setattr(
-        task_precheck.subprocess, "run",
-        lambda argv, **kw: type("R", (), {
-            "returncode": 0,
-            "stdout": '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}',
-            "stderr": "",
-        })(),
+        task_precheck, "_capture_run",
+        lambda argv, timeout, env: (0, '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}', False),
     )
     result = task_precheck.smoke_run("pi")
     assert result["ok"] is True
@@ -257,10 +253,8 @@ def test_smoke_run_reports_failure_reason(monkeypatch):
     """实测失败时要把引擎的错误说清楚，而不是只报「不可用」。"""
     monkeypatch.setattr(task_engines, "resolve_command", lambda tool: r"C:\bin\pi.cmd")
     monkeypatch.setattr(
-        task_precheck.subprocess, "run",
-        lambda argv, **kw: type("R", (), {
-            "returncode": 1, "stdout": "", "stderr": "上游 401 unauthorized",
-        })(),
+        task_precheck, "_capture_run",
+        lambda argv, timeout, env: (1, "上游 401 unauthorized", False),
     )
     result = task_precheck.smoke_run("pi")
     assert result["ok"] is False
@@ -268,14 +262,11 @@ def test_smoke_run_reports_failure_reason(monkeypatch):
 
 
 def test_smoke_run_timeout_is_reported(monkeypatch):
-    import subprocess as sp
-
     monkeypatch.setattr(task_engines, "resolve_command", lambda tool: r"C:\bin\pi.cmd")
-
-    def boom(argv, **kw):
-        raise sp.TimeoutExpired(argv, 90)
-
-    monkeypatch.setattr(task_precheck.subprocess, "run", boom)
+    monkeypatch.setattr(
+        task_precheck, "_capture_run",
+        lambda argv, timeout, env: (-1, "", True),
+    )
     result = task_precheck.smoke_run("pi")
     assert result["ok"] is False and "超时" in result["detail"]
 
@@ -289,8 +280,8 @@ def test_smoke_run_forwards_dsh_model_lock(monkeypatch):
 
     monkeypatch.setattr(task_engines, "build_argv", fake_build)
     monkeypatch.setattr(
-        task_precheck.subprocess, "run",
-        lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})(),
+        task_precheck, "_capture_run",
+        lambda argv, timeout, env: (0, "ok", False),
     )
 
     result = task_precheck.smoke_run("dsh", model_lock="dots/dots3-note-prev")
@@ -324,6 +315,10 @@ def test_run_reports_all_three_steps(calls, monkeypatch, tmp_path):
     monkeypatch.setattr(
         task_precheck.subprocess, "run",
         lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": '{"result":"ok"}', "stderr": ""})(),
+    )
+    monkeypatch.setattr(
+        task_precheck, "_capture_run",
+        lambda argv, timeout, env: (0, '{"result":"ok"}', False),
     )
     result = task_precheck.run(None, "claude", _provider("anthropic"), "sk-1", "deepseek-chat")
     assert [s["name"] for s in result["steps"]] == ["engine", "config_sync", "reachability"]

@@ -18,6 +18,7 @@ v0.5.1 的关键转变：第二、三步不再比对 a4agent 自己写入的托�
 import json
 import os
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -152,7 +153,29 @@ def _read_user_config_signal(tool: str) -> tuple[bool, str]:
             settings = config_manager.read_settings()
             env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
             ok = bool(env.get("ANTHROPIC_BASE_URL") and env.get("ANTHROPIC_AUTH_TOKEN"))
-            return ok, ("已在 ~/.claude/settings.json 配置" if ok else f"请先在 {hint}")
+            if ok:
+                # 指向本地翻译代理（openai 供应商）而代理未运行时，实测必然挂满
+                # 90s 超时；这里先自愈一次，堵住「应用重启后忘记再切一次配置」
+                # 的坑（启动时也会自动拉起，此处兜底运行中代理被停掉的情形）
+                detail = "已在 ~/.claude/settings.json 配置"
+                try:
+                    host, port = _host_port(str(env.get("ANTHROPIC_BASE_URL") or ""))
+                    if (host in ("127.0.0.1", "localhost", "::1") and port in _PROXY_PORTS
+                            and not _proxy_alive(port)):
+                        from . import proxy_standalone
+
+                        info = proxy_standalone.ensure_proxy_and_sync()
+                        if int(info.get("port") or 0) == int(port):
+                            detail = f"本地翻译代理 :{port} 未在运行，已自动拉起"
+                        else:
+                            return False, (
+                                f"本地翻译代理未在运行且端口已变化（配置 :{port}，"
+                                f"实际 :{info.get('port')}），请到「配置方案」重新切换一次"
+                            )
+                except Exception as e:  # noqa: BLE001 - 自愈失败按未就绪处理，原因写清
+                    return False, f"本地翻译代理未在运行且自动拉起失败（{e}），请到「配置方案」重新切换一次"
+                return True, detail
+            return False, f"请先在 {hint}"
         if tool == "codex":
             cfg = config_manager.read_codex_settings()
             ok = bool(cfg.get("model_provider") and cfg.get("model"))
@@ -210,11 +233,59 @@ def _read_user_config_signal(tool: str) -> tuple[bool, str]:
 
 
 def smoke_env(tool: str) -> dict:
-    """实测子进程的环境：继承 + 该引擎运行时需要的附加变量
-    （qoder 的桌面端内核要 ELECTRON_RUN_AS_NODE=1，与 task_runner._child_env 同源）。"""
-    env = dict(os.environ)
-    env.update(task_engines.runtime_extra_env(tool))
-    return env
+    """实测子进程的环境：与正式执行共用 task_engines.engine_env 同一份构造。"""
+    return task_engines.engine_env(tool)
+
+
+def _capture_run(argv: list, timeout: int, env: dict) -> tuple:
+    """跑子进程并合并捕获输出；超时按进程树杀。返回 (退出码, 合并文本, 是否超时)。
+
+    用临时文件而非管道：Windows 上引擎会派生子进程，超时后只杀直接子进程时，
+    孙进程仍持有管道句柄，communicate() 等不到 EOF——下发请求会挂死
+    （实测 codex 曾 240s 无响应）。文件句柄没有这个问题。
+    """
+    stdout_tmp = tempfile.TemporaryFile()
+    stderr_tmp = tempfile.TemporaryFile()
+    timed_out = False
+    proc = subprocess.Popen(
+        argv,
+        stdout=stdout_tmp,
+        stderr=stderr_tmp,
+        stdin=subprocess.DEVNULL,
+        cwd=str(Path.home()),
+        env=env,
+        creationflags=_no_window(),
+    )
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        from .task_runner import _kill_tree
+
+        _kill_tree(proc)
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:  # 极端情况：强杀兜底
+            proc.kill()
+    if timed_out:
+        stdout_tmp.close()
+        stderr_tmp.close()
+        return -1, "", True
+
+    def _slurp(handle) -> str:
+        handle.seek(0)
+        return handle.read().decode("utf-8", "replace")
+
+    merged = _slurp(stdout_tmp)
+    # stderr 必须一起喂给解析器：引擎的失败原因（401/404/模型不存在等）
+    # 通常打在 stderr，只给 stdout 会让用户只看到「退出码 1」而不知原因。
+    # task_runner._run_cli 也是把两者合并落盘后再解析，两处保持一致。
+    err_text = _slurp(stderr_tmp)
+    if err_text.strip():
+        merged = f"{merged}\n{err_text}"
+    stdout_tmp.close()
+    stderr_tmp.close()
+    return int(proc.returncode if proc.returncode is not None else -1), merged, False
 
 
 def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None,
@@ -252,32 +323,15 @@ def smoke_run(tool: str, timeout: int = 90, deadline: float | None = None,
         return {"ok": False, "detail": str(e)}
 
     try:
-        done = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            encoding="utf-8",
-            errors="replace",
-            input="",
-            cwd=str(Path.home()),
-            env=smoke_env(tool),
-            creationflags=_no_window(),
-        )
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "detail": f"实测超时（{timeout}s），引擎可能卡在等待输入"}
+        code, merged, timed_out = _capture_run(argv, timeout, smoke_env(tool))
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "detail": f"无法启动引擎：{e}"}
     finally:
         task_engines.cleanup_dsh_model_overlay(argv)
 
-    # stderr 必须一起喂给解析器：引擎的失败原因（401/404/模型不存在等）
-    # 通常打在 stderr，只给 stdout 会让用户只看到「退出码 1」而不知原因。
-    # task_runner._run_cli 也是把两者合并落盘后再解析，两处保持一致。
-    merged = done.stdout or ""
-    if (done.stderr or "").strip():
-        merged = f"{merged}\n{done.stderr}"
-    parsed = task_engines.parse_output(tool, merged, done.returncode)
+    if timed_out:
+        return {"ok": False, "detail": f"实测超时（{timeout}s），引擎可能卡在等待输入"}
+    parsed = task_engines.parse_output(tool, merged, code)
     if parsed["ok"]:
         return {"ok": True, "detail": "实测通过，引擎可用"}
     return {"ok": False, "detail": f"实测未通过：{parsed['error']}"}

@@ -220,7 +220,7 @@ Local Models page: three cards — connection info, model library and inference 
 
 The "Local Models" tab wraps llama.cpp's `llama-server` into a one-click **OpenAI-compatible API service**: which engine to install, which model to serve, and with what parameters — all through the UI.
 
-**Engine version**: llama.cpp **b11719** (nightly, 2026-10-18, pinned in `backend/app/llama/catalog.py` as the single source of truth). This version's `llama-server` includes the decision-model endpoint, which enables the capability below.
+**Engine version**: llama.cpp **b12815** (nightly, 2026-11-27, pinned in `backend/app/llama/catalog.py` as the single source of truth). This version's `llama-server` includes the decision-model endpoint, which enables the capability below.
 
 ### Decision Model (System One)
 
@@ -235,10 +235,10 @@ Five steps: "Get engine → Detect hardware → Pick model directories → Pick 
 
   | Engine | For | Size | Min driver |
   |---|---|---|---|
-  | CUDA 13.4 | NVIDIA (performance-first) | 552 MB | 580 |
-  | CUDA 12.4 | NVIDIA (older drivers) | 628 MB | 550 |
-  | Vulkan | NVIDIA / AMD / Intel discrete & integrated | 31 MB | none |
-  | CPU | Fallback when no usable GPU | 18 MB | none |
+  | CUDA 13.5 | NVIDIA (performance-first) | 659 MB | 580 |
+  | CUDA 12.4 | NVIDIA (older drivers) | 762 MB | 550 |
+  | Vulkan | NVIDIA / AMD / Intel discrete & integrated | 39 MB | none |
+  | CPU | Fallback when no usable GPU | 25 MB | none |
 
   **Offline install** (point to a directory containing `llama-server.exe`) or skip-for-now are also supported; a CUDA engine = main package + cudart runtime package, auto-merged after download
 - **One engine per backend, switchable in Settings**: engines install into `%LOCALAPPDATA%\Programs\a4agent-<backend>\engine`, so re-downloading one backend never overwrites an engine another backend is using. The backend actually running is detected from the DLLs present (`ggml-cuda` > `ggml-vulkan` > `ggml-cpu`) and shown in the title bar; the Local Models settings show an **Engine backend** comparison table (Auto / CUDA / Vulkan / CPU side by side with status, fit and action per column) — installed engines get a "Use" button, missing ones a download entry, and switching takes effect on the next service start

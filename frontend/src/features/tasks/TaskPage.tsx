@@ -135,7 +135,7 @@ export function TaskPage() {
   const currentEngine = (engines?.engines ?? []).find((engine) => engine.tool === tool);
   const scheduled = planMode === "scheduled" || editingLoop !== null;
   const modelText =
-    scheduled && tool === "dsh" && modelLock
+    tool === "dsh" && modelLock
       ? modelLock
       : currentEngine?.current_model ||
         (editingLoop?.tool === tool ? editingLoop.model : "") ||
@@ -257,6 +257,7 @@ export function TaskPage() {
           tool,
           working_dir: workdir || null,
           timeout_seconds: timeoutSeconds,
+          model: tool === "dsh" ? modelLock : "",
           skills,
         });
         toast(fmt("任务 #{0} 已入队", task.id));
@@ -606,7 +607,7 @@ export function TaskPage() {
           <div className="flex flex-wrap items-center gap-3 md:col-span-12">
             <span className="text-sm font-medium">{t("使用模型")}</span>
             <span className="text-sm text-muted-foreground">{modelText || t("以实测为准")}</span>
-            {scheduled && tool === "dsh" && (
+            {tool === "dsh" && (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">{t("锁定模型")}</span>
                 <Input

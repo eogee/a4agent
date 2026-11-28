@@ -155,6 +155,24 @@ def create_app() -> FastAPI:
     from . import loop_scheduler
     loop_scheduler.start()
 
+    # 本地翻译代理随应用启动自愈：代理此前只在「切换配置」时拉起，应用重启后
+    # 一直未运行，而 CLI 的配置仍指向 127.0.0.1:17890 —— 表现为预检 90s 超时
+    # 或交互使用 401/连接被拒。放后台线程：ensure 内部要等状态文件，不能卡启动。
+    def _auto_start_proxy() -> None:
+        try:
+            from . import proxy_standalone
+
+            if not proxy_standalone.needs_proxy():
+                return
+            # ensure 在代理已运行时立即返回（并顺带同步可能漂移的 CLI token）
+            info = proxy_standalone.ensure_proxy_and_sync()
+            logger.info("本地翻译代理已就绪：:%s", info.get("port"))
+        except Exception:  # noqa: BLE001 - 自动拉起失败不影响应用启动
+            logger.exception("本地翻译代理自动启动失败（可在「配置方案」重新切换一次）")
+
+    threading.Thread(target=_auto_start_proxy, daemon=True,
+                     name="proxy-autostart").start()
+
     # 任务级 skill 的启动清扫（方案 §7.4）：兜住崩溃/强杀留下的链接残留。
     # 同步跑一次即可（任务表通常几十到几百行），失败只记日志——清扫失败不能让
     # 应用起不来，残留下次启动还会被再扫一遍。

@@ -18,37 +18,37 @@ export const TOOL_LABELS: Record<string, string> = {
 };
 
 export const SKILL_TOOLS = [
-  "claude",
-  "codex",
+  "qoder",
   "dsh",
   "zcode",
   "pi",
-  "qoder",
+  "codex",
+  "claude",
   "opencode",
   "workbuddy",
   "trae",
 ];
 
 export const MCP_TOOLS = [
-  "claude",
-  "codex",
-  "zcode",
   "qoder",
   "dsh",
+  "zcode",
   "pi",
+  "codex",
+  "claude",
   "opencode",
   "workbuddy",
 ];
 
-export const MCP_PROJECT_TOOLS = ["claude", "codex", "zcode", "pi", "opencode"];
+export const MCP_PROJECT_TOOLS = ["zcode", "pi", "codex", "claude", "opencode"];
 
 const TOOL_STYLES: Record<string, string> = {
-  claude: "bg-warning/10 text-warning",
-  codex: "bg-accent text-accent-foreground",
+  claude: "bg-secondary text-secondary-foreground",
+  codex: "bg-secondary text-secondary-foreground",
   dsh: "bg-secondary text-secondary-foreground",
   zcode: "bg-secondary text-secondary-foreground",
   pi: "bg-secondary text-secondary-foreground",
-  qoder: "bg-secondary text-secondary-foreground",
+  qoder: "bg-tool-qoder-soft text-tool-qoder",
   opencode: "bg-secondary text-secondary-foreground",
   workbuddy: "bg-secondary text-secondary-foreground",
   trae: "bg-muted text-muted-foreground",
