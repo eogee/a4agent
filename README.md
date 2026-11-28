@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-**A management console for multiple AI coding tools + a local LLM inference console**: unified **skill management** and **MCP management** across all supported tools — **Claude Code, Codex, dsh (DeepSeek Harness), ZCode (Zhipu Agentic Dev Environment), pi (local pi coding agent), Qoder (AI IDE), OpenCode, WorkBuddy, and TRAE** — plus API provider switching for the two CLI tools without a graphical config UI (Claude Code, Codex), a built-in llama.cpp local model inference console, headless task dispatch for seven tools (with recurring tasks and per-task skill injection), phone push & desktop toasts, and CrossDevice remote device control. Everything is done through a visual interface; no manual config-file editing required.
+**Multi-tool AI coding console + local LLM inference console**: unified skill and MCP management for Claude Code, Codex, DeepSeek Harness, Pi, Qoder, OpenCode and more; one-click provider switching for Claude Code and Codex; built-in llama.cpp local inference; and multi-tool headless task dispatch (scheduled and recurring tasks with skill injection), phone/desktop notifications, and multi-device connectivity for agents.
 
 | Capability | Description |
 |---|---|

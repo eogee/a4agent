@@ -4,7 +4,7 @@
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-**多端 AI 编程工具管理台 + 本地大模型推理控制台**：为 **Claude Code、Codex、dsh（DeepSeek Harness）、ZCode（智谱 Agentic 开发环境）、pi（本地 pi coding agent）、Qoder（AI IDE）、OpenCode、WorkBuddy 与 TRAE** 提供统一的技能管理与 MCP 管理（多端全覆盖，其中 TRAE 的 MCP 为只读发现），并为其中没有图形配置界面的两个 CLI 工具（Claude Code、Codex）提供 API 服务商切换，内置 llama.cpp 本地模型推理控制台，支持七端无头任务下发（含循环任务与任务级技能注入）、手机推送与桌面横幅、CrossDevice 跨设备控制。所有操作通过可视化界面完成，无需手动编辑配置文件。
+**多端 AI 编程工具管理台 + 本地大模型推理控制台**：为 Claude Code、Codex、DeepSeek Harness、Pi、Qoder、OpenCode 等提供统一的技能管理与 MCP 管理，为 Claude Code 与 Codex 提供服务商一键切换，内置 llama.cpp 本地大模型推理，并实现多端无头任务下发（含定时/循环任务与技能注入）、手机/桌面通知提醒和服务于 Agent 的多设备互联功能。
 
 | 能力 | 说明 |
 |---|---|
