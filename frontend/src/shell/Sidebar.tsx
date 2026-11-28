@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Languages, LogOut, PanelLeftClose, PanelLeftOpen, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
@@ -69,6 +71,7 @@ export function Sidebar({
 }) {
   const { lang, setLang, t, fmt } = useI18n();
   const { checkUpdate } = useUpdater();
+  const [quitPrompt, setQuitPrompt] = useState<string | null>(null);
 
   const quit = async () => {
     const api = window.pywebview?.api;
@@ -82,12 +85,16 @@ export function Sidebar({
     } catch {
       /* 计数失败按无在跑任务处理 */
     }
-    const message =
+    setQuitPrompt(
       running > 0
         ? fmt("仍有 {0} 个任务在跑，退出会终止它们。确定退出 a4agent？", running)
-        : t("确定退出 a4agent？");
-    if (!window.confirm(message)) return;
-    await api.quit_app();
+        : t("确定退出 a4agent？"),
+    );
+  };
+
+  const doQuit = async () => {
+    setQuitPrompt(null);
+    await window.pywebview?.api?.quit_app?.();
   };
 
   const renderItem = (item: NavItem) => {
@@ -281,6 +288,18 @@ export function Sidebar({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={quitPrompt !== null}
+        onOpenChange={(open) => {
+          if (!open) setQuitPrompt(null);
+        }}
+        title={t("退出")}
+        description={quitPrompt ?? ""}
+        confirmText={t("退出")}
+        destructive
+        onConfirm={() => void doQuit()}
+      />
     </div>
   );
 }
