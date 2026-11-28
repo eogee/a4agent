@@ -1,5 +1,3 @@
-# a4agent v0.8.0（前端整站重写 + 任务下发七端全打通 / Full frontend rewrite + task dispatch across all seven engines）
-
 **下载对应平台的安装包 / Download for your platform：**
 
 Windows：a4agent-setup-0.8.0.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
@@ -14,8 +12,6 @@ Windows: a4agent-setup-0.8.0.exe — the multi-tool AI coding console with a loc
 
 本地模型——llama.cpp 引擎升级 **b12815**（2026-11-27 nightly；CUDA 包升到 13.5，体积以设置页下载表为准）；移除强制 `--reasoning off --reasoning-budget 0`，思考链恢复模型/模板默认（需要关闭时用「高级参数」追加）；切换引擎后端不会覆盖其它后端已装的引擎。
 
-技能 / MCP——工具列表顺序调整为 Qoder 优先（后端与前端一致），配置方案页的目标端徽章统一样式；侧栏活动位更换。
-
 质量门槛——后端全量 **855** 测试通过；i18n 检查未命中 0；本机七端（Claude / Codex / DSH / Pi / ZCode / Qoder / OpenCode）任务下发实测全部成功，含技能挂载注入/回收、取消与模型锁路径。
 
 **What's new in v0.8.0:**
@@ -25,8 +21,6 @@ Full frontend rewrite (headline) — the UI is now a **React single-page app** (
 Task dispatch, end to end — fixed a critical defect affecting every npm-shim engine: when a prompt passes through a `.CMD` shim, cmd.exe parses line by line, so **multi-line prompts were truncated at the first newline** and flags after the shim (`--mode json`, etc.) were lost (skill tasks never delivered their user text to the model). pi / dsh / claude / codex are now unwrapped and launched directly as node or the target exe, bypassing cmd.exe entirely (also removing `<` / `%` metacharacter hazards), with a newline-collapsing fallback. All seven engines were then fixed and verified: (1) the local translation proxy auto-starts at launch and its token is synced into the Claude/Codex configs; (2) engine env drops dead loopback HTTP(S)_PROXY entries; (3) Codex gains `--skip-git-repo-check`; (4) Pi's approval flag moves to `--approve`; (5) the Qoder child drops the inherited SDK-entrypoint env var; (6) ZCode locates its built-in provider template and generates per-run overlays for conflicting personal provider rules and provider ordering (user files untouched); (7) manual dispatch can lock the DSH model; (8) precheck captures output via temp files and kills the process tree on timeout.
 
 Local models — llama.cpp engine upgraded to **b12815** (2026-11-27 nightly; CUDA pack moved to 13.5); the forced `--reasoning off` is gone, restoring the model/template default thinking behavior; per-backend engines still never overwrite each other.
-
-Skills / MCP — tool ordering puts Qoder first (backend and frontend in lockstep), unified target badges on the Configs page, refreshed sidebar activity slot.
 
 Quality — full backend suite of **855** tests green; i18n check with zero misses; all seven engines verified end to end on a real machine, including skill mount/unmount, cancel, and model-lock paths.
 
