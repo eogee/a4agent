@@ -1,4 +1,4 @@
-# a4agent v0.8.0（任务下发七端全打通 / Task dispatch works across all seven engines）
+# a4agent v0.8.0（前端整站重写 + 任务下发七端全打通 / Full frontend rewrite + task dispatch across all seven engines）
 
 **下载对应平台的安装包 / Download for your platform：**
 
@@ -8,7 +8,9 @@ Windows: a4agent-setup-0.8.0.exe — the nine-tool AI coding console with a loca
 
 **v0.8.0 更新内容：**
 
-任务下发全链路修复（核心）——修复一个影响所有 npm 壳引擎的关键缺陷：经 `.CMD` 壳转发时 cmd.exe 按行解析，**多行提示词在第一个换行处被截断**、壳后的 `--mode json` 等参数全部丢失（带技能的任务连用户正文都送不到模型）。现在 pi / dsh / claude / codex 一律解包为 node 或目标 exe 直连启动，彻底绕开 cmd.exe（同时消除 `<` `%` 等元字符隐患），解包失败时自动折叠换行为单行兜底。随后七端逐一打通并实测：① 应用启动时按生效配置自动拉起本地翻译代理，并把代理 token 同步到 Claude/Codex 配置（此前重启后需手动再切一次配置，否则预检 90s 超时或 401）；② 引擎环境剔除指向已死本机端口的 HTTP(S)_PROXY（死代理会把 CLI 联网重试拖死）；③ Codex 补 `--skip-git-repo-check`（主目录非 git 仓库时新版 Codex 拒启）；④ Pi 免审批参数由已移除的 `--yolo` 改为 `--approve`；⑤ Qoder 子进程剔除继承自 Qoder IDE 的 SDK entrypoint 环境变量；⑥ ZCode 补内置 provider 模板定位，并对个人 provider 配置的「同 id 旧规则冲突」与「当前供应商排序」生成运行时覆盖层（不改用户文件）；⑦ 手工下发支持 DSH 锁定模型（provider/model，与循环任务同口径）；⑧ 预检改为文件捕获 + 超时杀进程树，修复引擎超时后下发请求挂死。
+前端整站重写（核心）——界面从原生 JS + layui 整体重写为 **React 单页应用**（Vite + TypeScript + Tailwind），八个功能页全部重建并对齐原有能力：配置方案、供应商管理、技能管理、MCP 管理、本地模型、任务下发、通知提醒、设备互联。统一设计体系：32px 控件族与深墨主色、28×16 Switch、56px 顶带、窗口标题栏与图标去除（品牌只保留在侧栏）、侧栏可收起、应用内确认弹窗替代系统原生对话框；任务下发页集成循环计划、任务队列、技能选择器、目录选择与模型锁。中英双语 i18n 全量覆盖（1102 条含中文文案，校验零未命中），前端静态资源随安装包内置，升级即生效无缓存残留。
+
+任务下发全链路修复——修复一个影响所有 npm 壳引擎的关键缺陷：经 `.CMD` 壳转发时 cmd.exe 按行解析，**多行提示词在第一个换行处被截断**、壳后的 `--mode json` 等参数全部丢失（带技能的任务连用户正文都送不到模型）。现在 pi / dsh / claude / codex 一律解包为 node 或目标 exe 直连启动，彻底绕开 cmd.exe（同时消除 `<` `%` 等元字符隐患），解包失败时自动折叠换行为单行兜底。随后七端逐一打通并实测：① 应用启动时按生效配置自动拉起本地翻译代理，并把代理 token 同步到 Claude/Codex 配置（此前重启后需手动再切一次配置，否则预检 90s 超时或 401）；② 引擎环境剔除指向已死本机端口的 HTTP(S)_PROXY（死代理会把 CLI 联网重试拖死）；③ Codex 补 `--skip-git-repo-check`（主目录非 git 仓库时新版 Codex 拒启）；④ Pi 免审批参数由已移除的 `--yolo` 改为 `--approve`；⑤ Qoder 子进程剔除继承自 Qoder IDE 的 SDK entrypoint 环境变量；⑥ ZCode 补内置 provider 模板定位，并对个人 provider 配置的「同 id 旧规则冲突」与「当前供应商排序」生成运行时覆盖层（不改用户文件）；⑦ 手工下发支持 DSH 锁定模型（provider/model，与循环任务同口径）；⑧ 预检改为文件捕获 + 超时杀进程树，修复引擎超时后下发请求挂死。
 
 本地模型——llama.cpp 引擎升级 **b12815**（2026-11-27 nightly；CUDA 包升到 13.5，体积以设置页下载表为准）；移除强制 `--reasoning off --reasoning-budget 0`，思考链恢复模型/模板默认（需要关闭时用「高级参数」追加）；切换引擎后端不会覆盖其它后端已装的引擎。
 
@@ -18,9 +20,11 @@ Windows: a4agent-setup-0.8.0.exe — the nine-tool AI coding console with a loca
 
 **What's new in v0.8.0:**
 
+Full frontend rewrite (headline) — the UI is now a **React single-page app** (Vite + TypeScript + Tailwind) rebuilt from the ground up, covering all eight pages in lockstep with their previous capabilities: API profiles, providers, skills, MCP, local models, task dispatch, notifications and device networking. One design system throughout: 32px control family with deep-ink accents, 28×16 switches, a 56px top strip, no native window title/icon (branding lives in the sidebar only), collapsible sidebar, and in-app confirmation dialogs replacing native ones; the dispatch page now combines scheduled loops, the task queue, a skill picker, a directory picker and model locking. Full bilingual i18n (1,102 Chinese-bearing strings, zero misses); static assets ship inside the installer and upgrade cleanly with no cache leftovers.
+
 Task dispatch, end to end — fixed a critical defect affecting every npm-shim engine: when a prompt passes through a `.CMD` shim, cmd.exe parses line by line, so **multi-line prompts were truncated at the first newline** and flags after the shim (`--mode json`, etc.) were lost (skill tasks never delivered their user text to the model). pi / dsh / claude / codex are now unwrapped and launched directly as node or the target exe, bypassing cmd.exe entirely (also removing `<` / `%` metacharacter hazards), with a newline-collapsing fallback. All seven engines were then fixed and verified: (1) the local translation proxy auto-starts at launch and its token is synced into the Claude/Codex configs; (2) engine env drops dead loopback HTTP(S)_PROXY entries; (3) Codex gains `--skip-git-repo-check`; (4) Pi's approval flag moves to `--approve`; (5) the Qoder child drops the inherited SDK-entrypoint env var; (6) ZCode locates its built-in provider template and generates per-run overlays for conflicting personal provider rules and provider ordering (user files untouched); (7) manual dispatch can lock the DSH model; (8) precheck captures output via temp files and kills the process tree on timeout.
 
-Local models — llama.cpp engine upgraded to **b12815** (2026-11-27 nightly; CUDA pack moved to 13.5); the forced `--reasoning off` is gone, restoring the model/template default thinking behavior (append flags via "advanced args" if you need it off); per-backend engines still never overwrite each other.
+Local models — llama.cpp engine upgraded to **b12815** (2026-11-27 nightly; CUDA pack moved to 13.5); the forced `--reasoning off` is gone, restoring the model/template default thinking behavior; per-backend engines still never overwrite each other.
 
 Skills / MCP — tool ordering puts Qoder first (backend and frontend in lockstep), unified target badges on the Configs page, refreshed sidebar activity slot.
 
