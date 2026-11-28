@@ -8,7 +8,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       spellCheck={false}
       autoCorrect="off"
       className={cn(
-        "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus-visible:border-foreground disabled:opacity-50",
+        "flex h-8 w-full rounded-md border border-input bg-card px-3 py-1 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus-visible:border-foreground disabled:opacity-50",
         className,
       )}
       {...props}
