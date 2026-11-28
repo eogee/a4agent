@@ -121,7 +121,7 @@ export function Sidebar({
     <div className="flex h-full flex-col">
       <div
         className={cn(
-          "flex shrink-0 items-center px-3 py-3",
+          "flex h-14 shrink-0 items-center px-3",
           collapsed ? "justify-center px-0" : "justify-between",
         )}
       >

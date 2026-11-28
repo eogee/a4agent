@@ -14,7 +14,7 @@ export function PageHeader({
   toolbar?: ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-6 pt-6 md:-mx-6 md:px-6">
+    <header className="sticky top-0 z-20 -mx-4 bg-background px-4 pt-3.5 pb-6 md:-mx-6 md:px-6">
       <h1 className="text-2xl font-semibold leading-tight text-foreground">{title}</h1>
       {description ? <p className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
       {toolbar ? <div className="mt-4">{toolbar}</div> : null}

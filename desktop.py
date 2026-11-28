@@ -373,6 +373,46 @@ def _register_desktop_hooks(win) -> None:
     from backend.app.api.v1 import desktop as desktop_api
 
     desktop_api.set_wake_hook(lambda: _wake(win))
+    try:
+        win.events.loaded += lambda *_: _blank_window_icon(win)
+    except Exception:  # noqa: BLE001 - 图标清理失败不影响启动
+        pass
+
+
+def _blank_window_icon(win) -> None:
+    """把原生窗口标题栏/任务栏的应用图标置为透明（品牌只保留在页内侧栏）。
+
+    exe 文件图标（安装包、快捷方式、资源管理器）不受影响；仅改窗口级
+    ICON_SMALL/ICON_BIG。HICON 用 1×1 全透明位图创建（AND 掩码全 1、XOR 全 0）。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    hwnd = _hwnd_of(win)
+    if not hwnd:
+        return
+    user32 = ctypes.windll.user32
+    create_icon = user32.CreateIcon
+    create_icon.argtypes = [
+        wintypes.HINSTANCE,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_ubyte,
+        ctypes.c_ubyte,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    create_icon.restype = wintypes.HICON
+    and_mask = (ctypes.c_ubyte * 4)(0xFF, 0x00, 0x00, 0x00)
+    xor_mask = (ctypes.c_ubyte * 4)(0x00, 0x00, 0x00, 0x00)
+    hicon = create_icon(None, 1, 1, 1, 1, and_mask, xor_mask)
+    if not hicon:
+        return
+    send = user32.SendMessageW
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    WM_SETICON = 0x0080
+    for kind in (0, 1):  # ICON_SMALL / ICON_BIG
+        send(hwnd, WM_SETICON, kind, hicon)
 
 
 def _subscribe_task_notifications(win) -> None:
