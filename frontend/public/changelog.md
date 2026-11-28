@@ -2,9 +2,9 @@
 
 **下载对应平台的安装包 / Download for your platform：**
 
-Windows：a4agent-setup-0.8.0.exe——九端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+Windows：a4agent-setup-0.8.0.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
 
-Windows: a4agent-setup-0.8.0.exe — the nine-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+Windows: a4agent-setup-0.8.0.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
 
 **v0.8.0 更新内容：**
 
@@ -36,9 +36,9 @@ Quality — full backend suite of **855** tests green; i18n check with zero miss
 
 **下载对应平台的安装包 / Download for your platform：**
 
-Windows：a4agent-setup-0.7.4.exe——九端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+Windows：a4agent-setup-0.7.4.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
 
-Windows: a4agent-setup-0.7.4.exe — the nine-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+Windows: a4agent-setup-0.7.4.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
 
 **v0.7.4 更新内容：**
 
@@ -50,13 +50,13 @@ Task-dispatch fixes — (1) the local translation proxy now auto-starts at app l
 
 ---
 
-# a4agent v0.7.2（设备运行时 node 0.5.1 + 九端支持 + 配对 toast 与多实例 / Runtime node 0.5.1, nine-tool support, pairing toast & multi-instance）
+# a4agent v0.7.2（设备运行时 node 0.5.1 + 多端支持 + 配对 toast 与多实例 / Runtime node 0.5.1, multi-tool support, pairing toast & multi-instance）
 
 **下载对应平台的安装包 / Download for your platform：**
 
-Windows：a4agent-setup-0.7.2.exe——九端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+Windows：a4agent-setup-0.7.2.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
 
-Windows: a4agent-setup-0.7.2.exe — the nine-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+Windows: a4agent-setup-0.7.2.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
 
 **v0.7.2 更新内容：**
 
@@ -66,7 +66,7 @@ Windows: a4agent-setup-0.7.2.exe — the nine-tool AI coding console with a loca
 
 本机被控端多实例（B40）——运行时设置可维护实例名清单，守护进程按实例逐个拉起独立 node 子进程（`--instance`，独立配置/审计/任务库，共享 TLS 证书）；`GET /api/v1/devices/runtime` 返回 `instances` 数组并新增实例 start/stop 端点；设备页按实例渲染多卡片（启停/移除/添加入口）；默认无实例时单实例行为零变化（spawn 参数逐字节回归断言），配对协议零变更
 
-九端支持（TRAE）——技能管理全量接入 TRAE（全局根 `~/.trae-cn/skills`、项目级 `<repo>/.trae/skills`；内置技能目录随 TRAE 更新整体重写，不写入不托管）+ MCP 只读发现（明文缓存读取，写入/删除/迁移闸门全部拒绝并如实标注只读）；设备页「安装控制技能」全局档覆盖九端
+多端支持（TRAE）——技能管理全量接入 TRAE（全局根 `~/.trae-cn/skills`、项目级 `<repo>/.trae/skills`；内置技能目录随 TRAE 更新整体重写，不写入不托管）+ MCP 只读发现（明文缓存读取，写入/删除/迁移闸门全部拒绝并如实标注只读）；设备页「安装控制技能」全局档覆盖多端
 
 发现池回环帧过滤（B45）——本机回环来源的发现广播帧直接丢弃，修复设备页「发现的设备」幽灵条目；自动化测试/门槛运行不再要求退出本机 a4agent
 
@@ -86,7 +86,7 @@ Pairing system toast (B39) — a resident pair_watcher thread watches the local 
 
 Multi-instance local node (B40) — runtime settings can maintain an instance-name list; the guardian spawns one independent node subprocess per instance (`--instance`, separate config/audit/task storage, shared TLS certificate); `GET /api/v1/devices/runtime` returns an `instances` array plus instance start/stop endpoints; the Devices page renders one card per instance (start/stop/remove/add); with no instances configured, single-instance behavior is byte-for-byte unchanged, and the pairing protocol is untouched
 
-Nine-tool support (TRAE) — full skill-management integration for TRAE (global root `~/.trae-cn/skills`, project level `<repo>/.trae/skills`; TRAE's built-in skill directory is rewritten wholesale on TRAE updates and is never written or managed) plus read-only MCP discovery (plaintext caches are read; write/delete/move gates all refuse and are labeled read-only); the Devices page "Install control skill" global scope now covers all nine tools
+Multi-tool support (TRAE) — full skill-management integration for TRAE (global root `~/.trae-cn/skills`, project level `<repo>/.trae/skills`; TRAE's built-in skill directory is rewritten wholesale on TRAE updates and is never written or managed) plus read-only MCP discovery (plaintext caches are read; write/delete/move gates all refuse and are labeled read-only); the Devices page "Install control skill" global scope now covers all supported tools
 
 Discovery-pool loopback filtering (B45) — discovery broadcast frames sourced from loopback are dropped, fixing ghost entries in the Devices page "Discovered Devices" list; automated tests/gates no longer require quitting the local a4agent
 
@@ -97,9 +97,3 @@ Stability & i18n — deskqueue millisecond filename-collision hardening (control
 Quality gates — 793 backend tests passing (3 consecutive runs, 0 failures); i18n 413 strings, 0 misses; all six CrossDevice release gates green (8/8, 10/10 with the release-mode --full 2048 MB run, 10/10, 14/14, 5/5, 5/5); dual-machine release testing completed: the upgrade path (push-node to 0.5.1, chunked delivery of the installer, silent in-place upgrade to 0.7.2 with version evidence in the registry, executable and UI footer, ~30 s channel gap that auto-recovered), the pairing-toast chain (watcher edge-trigger and delivery verified in logs; the banner visual was suppressed by the test machine's system-wide notifications setting — see the acceptance record), multi-instance on real hardware (a second instance coexisting with the default, paired and reachable, then removed and cleaned), and the uninstall black-box (checklist fully passed: install directory fully removed / data directory kept / tasks, services, autoruns and firewall rules with zero residue); CrossDevice tag v0.5.1 shipped as a standalone package
 
 **源码与说明 / Source and docs：** https://github.com/eogee/a4agent ｜ https://eogee.com/article/94
-
-## 校验 / Checksum
-
-```
-7D640A74D650737C883C841A453995BC70BF125C956F17A928BA138617535A5D
-```

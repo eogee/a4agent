@@ -1,4 +1,4 @@
-"""MCP 九端（Claude Code / Codex / dsh / zcode / pi / Qoder / OpenCode / WorkBuddy / TRAE）server 发现、迁移、回收站。
+"""MCP 多端（Claude Code / Codex / dsh / zcode / pi / Qoder / OpenCode / WorkBuddy / TRAE）server 发现、迁移、回收站。
 
 与 skill_manager 同构的管理骨架，差异在 MCP 配置是「配置文件内的子结构」
 而非独立目录，因此：

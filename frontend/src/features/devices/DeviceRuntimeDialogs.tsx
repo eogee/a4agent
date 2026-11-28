@@ -432,7 +432,7 @@ export function InstallSkillDialog({
                 checked={scope === "global"}
                 onChange={() => setScope("global")}
               />
-              {t("全局技能库（九端通用）")}
+              {t("全局技能库（多端通用）")}
             </label>
             <label className="flex items-center gap-1.5">
               <input

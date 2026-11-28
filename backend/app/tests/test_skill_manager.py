@@ -22,7 +22,7 @@ from backend.app.models import SkillMigration, SkillTrash
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    """隔离九端 skill 根、数据目录与项目根列表。返回上下文字典。"""
+    """隔离多端 skill 根、数据目录与项目根列表。返回上下文字典。"""
     ctx = {
         "data": tmp_path / "data",
         "claude": tmp_path / "claude-skills",

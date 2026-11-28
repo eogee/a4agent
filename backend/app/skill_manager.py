@@ -1,10 +1,10 @@
-"""Skill 管理：九端（Claude Code / Codex / dsh / zcode / pi / Qoder / OpenCode /
+"""Skill 管理：多端（Claude Code / Codex / dsh / zcode / pi / Qoder / OpenCode /
 WorkBuddy / TRAE）skill 发现、迁移、回收站。
 
 各端均采用「<skill-name>/SKILL.md 目录 bundle + frontmatter（name/description）」
 格式，因此迁移即目录复制。本模块职责：
 
-- 路径解析：九端全局根（含 A4AGENT_*_SKILLS_PATH 环境变量覆盖）+ 可配置项目根
+- 路径解析：多端全局根（含 A4AGENT_*_SKILLS_PATH 环境变量覆盖）+ 可配置项目根
   列表下的项目级根；项目根列表持久化到 get_data_dir()/projects.json。
 
 OpenCode 的两处特例（其余八端沿用既有口径）：
@@ -179,7 +179,7 @@ def trae_skills_root() -> Path:
 
 
 def global_skill_roots() -> dict:
-    """九端全局 skill 根映射 {tool: Path}。"""
+    """多端全局 skill 根映射 {tool: Path}。"""
     return {
         "claude": claude_skills_root(),
         "codex": codex_skills_root(),
@@ -520,7 +520,7 @@ def project_dirs(roots: list[str] | None = None) -> list[dict]:
 
 
 def _scan_project(proj_root: Path, project_name: str) -> list[dict]:
-    """扫一个项目下九端的项目级 skill 根；远程项目加超时。"""
+    """扫一个项目下多端的项目级 skill 根；远程项目加超时。"""
 
     def work() -> list[dict]:
         entries: list[dict] = []

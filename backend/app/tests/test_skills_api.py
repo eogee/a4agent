@@ -16,7 +16,7 @@ from backend.app.api.v1.skills import discover_skills
 
 @pytest.fixture()
 def isolated(tmp_path, monkeypatch):
-    """隔离数据目录与九端 skill 根；项目发现清空（不扫真实磁盘）。"""
+    """隔离数据目录与多端 skill 根；项目发现清空（不扫真实磁盘）。"""
     monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
     for tool in ("CLAUDE", "CODEX", "DSH", "ZCODE", "PI", "QODER", "OPENCODE",
                  "WORKBUDDY", "TRAE"):

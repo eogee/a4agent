@@ -4,12 +4,12 @@
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-**九端 AI 编程工具管理台 + 本地大模型推理控制台**：为 **Claude Code、Codex、dsh（DeepSeek Harness）、ZCode（智谱 Agentic 开发环境）、pi（本地 pi coding agent）、Qoder（AI IDE）、OpenCode、WorkBuddy 与 TRAE** 提供统一的技能管理与 MCP 管理（九端全覆盖，其中 TRAE 的 MCP 为只读发现），并为其中没有图形配置界面的两个 CLI 工具（Claude Code、Codex）提供 API 服务商切换，内置 llama.cpp 本地模型推理控制台，支持七端无头任务下发（含循环任务与任务级技能注入）、手机推送与桌面横幅、CrossDevice 跨设备控制。所有操作通过可视化界面完成，无需手动编辑配置文件。
+**多端 AI 编程工具管理台 + 本地大模型推理控制台**：为 **Claude Code、Codex、dsh（DeepSeek Harness）、ZCode（智谱 Agentic 开发环境）、pi（本地 pi coding agent）、Qoder（AI IDE）、OpenCode、WorkBuddy 与 TRAE** 提供统一的技能管理与 MCP 管理（多端全覆盖，其中 TRAE 的 MCP 为只读发现），并为其中没有图形配置界面的两个 CLI 工具（Claude Code、Codex）提供 API 服务商切换，内置 llama.cpp 本地模型推理控制台，支持七端无头任务下发（含循环任务与任务级技能注入）、手机推送与桌面横幅、CrossDevice 跨设备控制。所有操作通过可视化界面完成，无需手动编辑配置文件。
 
 | 能力 | 说明 |
 |---|---|
-| **技能管理** | 九端全局/项目级 skill 自动发现、聚合标注、跨端迁移、回收站恢复，一键把项目 skill 补齐到所有缺失的端 |
-| **MCP 管理** | 九端 MCP server 自动发现与**一键安装**、跨端迁移（按传输能力矩阵校验）、快照回收站、自动/自定义**功能介绍**，密钥全程脱敏/加密 |
+| **技能管理** | 多端全局/项目级 skill 自动发现、聚合标注、跨端迁移、回收站恢复，一键把项目 skill 补齐到所有缺失的端 |
+| **MCP 管理** | 多端 MCP server 自动发现与**一键安装**、跨端迁移（按传输能力矩阵校验）、快照回收站、自动/自定义**功能介绍**，密钥全程脱敏/加密 |
 | **API 切换** | 为无图形界面的 CLI（Claude Code、Codex）一键切换服务商、模型、API Key，配置自动备份、原子写入，密钥 DPAPI 加密存储；其余七端应用自带供应商配置界面，由用户自行配置 |
 | **本地模型** | 把任意 `.gguf` 模型一键变成 OpenAI 兼容的本地/局域网 API 服务：引擎按显卡自动获取、模型库扫描、显存风险评估，一键接入配置方案（Claude Code / Codex） |
 | **任务下发** | 七端以无头模式后台执行任务：下发即返回、下发前三步预检（引擎可用 / 配置就绪 / 真实连通）、队列轮询、产出留档、取消与超时、关窗不杀任务；支持循环任务（一次性 / 间隔 / 每天 / 每周）与任务级技能注入 |
@@ -103,23 +103,23 @@ a4agent 为**没有图形配置界面的 CLI 工具**提供一键切换：目前
 
 九个目标端使用同一套技能格式（`<skill-name>/SKILL.md` 目录 + frontmatter 的 `name` 与 `description`），a4agent 把它们当作一种资源统一管理。
 
-技能管理页：九端技能聚合成卡片，端徽章标注存在情况与路径；「项目来源 / 迁移日志 / 回收站」入口在右上角，全局视图与项目视图一键切换：
+技能管理页：多端技能聚合成卡片，端徽章标注存在情况与路径；「项目来源 / 迁移日志 / 回收站」入口在右上角，全局视图与项目视图一键切换：
 
-![技能管理页：九端技能聚合卡片与迁移入口](assets/screenshots/skills-zh.png)
+![技能管理页：多端技能聚合卡片与迁移入口](assets/screenshots/skills-zh.png)
 
 ### 发现与聚合
 
-- 自动扫描九端**全局**与**项目级**技能目录，以 frontmatter `name` 为唯一标识做聚合标注：同名技能跨端存在时自动标记「已在 N 端存在」。
+- 自动扫描多端**全局**与**项目级**技能目录，以 frontmatter `name` 为唯一标识做聚合标注：同名技能跨端存在时自动标记「已在 N 端存在」。
 - **项目发现走两条路**：扫描范围默认是本机所有盘符（一级子目录视为项目），同时读取各 AI 工具本来就记着的历史——Claude Code 的项目表、Codex 会话的工作目录、VS Code 系编辑器最近打开的工作区——任意深度的项目都会自己冒出来，不需要你指给它。只收录含至少一个 skill 的项目。
 - 「项目来源」弹窗列出自动发现了什么（以及来自哪个工具），可逐条忽略、用目录选择器添加扫描范围，或一键恢复默认范围。
 - Codex 全局的保留目录（`.system/` 等点开头目录）自动跳过，不视为用户技能。
 
-### 跨端迁移与「一键适配九端」
+### 跨端迁移与「一键适配多端」
 
 - 任意一端的 skill 可迁移到任意目标端（全局或任意项目），迁移为**非破坏复制**：源端永久保留。
 - 迁移目标支持**自选项目文件夹**：目标项目无需事先存在任何 skill，`.{tool}/skills` 目录缺失时自动创建；桌面端与浏览器端共用同一套内置目录选择器。
 - 目标端已存在同名技能（frontmatter name 或目录名任一命中）时，旧版自动移入回收站而非静默覆盖。
-- **「一键适配九端」**：把项目内全部 skill 按其缺失的端一次补齐，先弹计划清单再执行，带进度条并临时锁定页面，防止中途误操作。
+- **「一键适配多端」**：把项目内全部 skill 按其缺失的端一次补齐，先弹计划清单再执行，带进度条并临时锁定页面，防止中途误操作。
 - 每次迁移写入**迁移日志**（时间、Skill、源、目标、结果），全程可追溯。
 
 ### 回收站
@@ -127,7 +127,7 @@ a4agent 为**没有图形配置界面的 CLI 工具**提供一键切换：目前
 - 删除的 skill 移入回收站，**30 天内**可恢复原位或彻底删除；恢复时原位置被占用会明确报错，绝不覆盖。
 - 过期条目在下次访问回收站时惰性清理，并在返回结果中提示本次清理数量。
 
-### 九端技能目录
+### 多端技能目录
 
 | 工具 | 全局（用户级） | 项目级 |
 |---|---|---|
@@ -155,15 +155,15 @@ a4agent 为**没有图形配置界面的 CLI 工具**提供一键切换：目前
 
 ## MCP 管理
 
-九端里除 TRAE（MCP 配置在加密内部库，仅只读发现）外，各端的 MCP server 都写在各自的配置文件里，a4agent 把它们归一为统一视图（`name` / `transport` / `command` / `args` / `env` / `url` / `headers`）。
+多端里除 TRAE（MCP 配置在加密内部库，仅只读发现）外，各端的 MCP server 都写在各自的配置文件里，a4agent 把它们归一为统一视图（`name` / `transport` / `command` / `args` / `env` / `url` / `headers`）。
 
-MCP 管理页：九端 server 同卡片视图聚合，传输类型、功能介绍与所在端一目了然，「安装 MCP」从零新建或粘贴 JSON 批量导入：
+MCP 管理页：多端 server 同卡片视图聚合，传输类型、功能介绍与所在端一目了然，「安装 MCP」从零新建或粘贴 JSON 批量导入：
 
-![MCP 管理页：九端 server 聚合卡片与一键安装](assets/screenshots/mcp-zh.png)
+![MCP 管理页：多端 server 聚合卡片与一键安装](assets/screenshots/mcp-zh.png)
 
 ### 发现与聚合
 
-- 自动发现九端全局与项目级 MCP server，同名 server 跨端聚合标注（「已在 N 端存在」）。
+- 自动发现多端全局与项目级 MCP server，同名 server 跨端聚合标注（「已在 N 端存在」）。
 - **TRAE 只读发现**：TRAE 的用户级 MCP 配置保存在加密内部库（`ModularData/ai-agent/database.db`，非标准 SQLite），明文侧只有运行时缓存 `~/.trae-cn/mcps/<工作区>/<agent>/<server>/`（`SERVER_METADATA.json` + `tools/*.json`）。a4agent 从该缓存读出 **server 名称与工具清单**，卡片明确标注「TRAE 仅支持只读发现」，不伪造连接参数，也不提供安装/删除/迁移入口——请在 TRAE 界面操作。可用 `$A4AGENT_TRAE_MCP_CACHE_PATH` 覆盖缓存位置。
 - 详情中 `env` / `headers` **一律脱敏**（只回显键名），API 永不回传明文密钥。
 - 每张卡片显示该 server 的**功能介绍**：自动识别常用 server（内置简介库 + npx 包实时查询 npm registry，均有缓存与失败兜底），也支持点「介绍」手工维护说明（本地持久化、跨端共享、留空即清除）。
@@ -386,7 +386,7 @@ OpenCode 也不受「必须先有一个生效的配置方案」的限制——�
 
 ### Agent 开放交互（把设备能力交给 AI Agent）
 
-- 设备页「已配对设备」区的 **「安装控制技能」** 把 CrossDevice 控制技能安装到 Agent 技能目录，三档范围：**全局技能库**（九端通用）、**项目目录**（已注册项目根）、**自定义目录**；目标已有同名技能时不覆盖、如实报告
+- 设备页「已配对设备」区的 **「安装控制技能」** 把 CrossDevice 控制技能安装到 Agent 技能目录，三档范围：**全局技能库**（多端通用）、**项目目录**（已注册项目根）、**自定义目录**；目标已有同名技能时不覆盖、如实报告
 - 安装后，工作空间内的 AI Agent（Claude Code / Codex / ZCode 等）经 SKILL.md 发现设备能力：每次会话先调 `GET /api/v1/devices/overview` 动态获取已配对设备全景，再按设备名调用远程命令、截屏、上传下载、任务历史接口（backend 只监听 127.0.0.1，地址记录在 `%APPDATA%\a4agent\desktop.json`）
 - 边界如实声明：Agent **只能操作已配对设备**（配对确认是设备所有者在设备页的人工动作，Agent 无权发起新配对）；设备凭据由 a4agent 加密托管、不出现在任何接口响应中；Agent 的远程操作同样落被控端审计
 
@@ -457,8 +457,8 @@ a4agent/
 │   ├── responses_translator.py  # OpenAI Responses 协议翻译
 │   ├── proxy_standalone.py   # 独立进程形态的翻译代理
 │   ├── crypto.py             # Windows DPAPI 密钥加密
-│   ├── skill_manager.py      # 九端技能发现、聚合、迁移与回收站
-│   ├── mcp_manager.py        # 九端 MCP 发现（TRAE 只读）、安装、迁移与快照
+│   ├── skill_manager.py      # 多端技能发现、聚合、迁移与回收站
+│   ├── mcp_manager.py        # 多端 MCP 发现（TRAE 只读）、安装、迁移与快照
 │   ├── task_engines.py       # 无头任务引擎适配（七端命令与产出解析）
 │   ├── task_precheck.py      # 下发前三步预检（引擎 / 配置 / 真实连通）
 │   ├── task_runner.py        # 任务执行器（线程池、进程树、超时）

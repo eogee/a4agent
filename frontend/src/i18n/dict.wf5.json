@@ -34,7 +34,7 @@
     "停止实例": "Stop instance",
     "停止实例「{0}」？依赖它的设备将无法连接本机。": "Stop instance '{0}'? Devices that depend on it will no longer reach this machine.",
     "停止本机被控端？其他设备将无法连接本机。": "Stop the local node? Other devices will no longer reach this machine.",
-    "全局技能库（九端通用）": "Global skills library (all nine tools)",
+    "全局技能库（多端通用）": "Global skills library (all supported tools)",
     "全部（虚拟桌面）": "All (virtual desktop)",
     "发现列表只提供连接线索，未经确认不会建立连接。": "The discovery list only provides leads; no connection is made without confirmation.",
     "发现广播监听：": "Discovery broadcast listener: ",

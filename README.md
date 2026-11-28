@@ -4,12 +4,12 @@ English | [简体中文](README.zh-CN.md)
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-**A management console for nine AI coding tools + a local LLM inference console**: unified **skill management** and **MCP management** across all nine tools — **Claude Code, Codex, dsh (DeepSeek Harness), ZCode (Zhipu Agentic Dev Environment), pi (local pi coding agent), Qoder (AI IDE), OpenCode, WorkBuddy, and TRAE** — plus API provider switching for the two CLI tools without a graphical config UI (Claude Code, Codex), a built-in llama.cpp local model inference console, headless task dispatch for seven tools (with recurring tasks and per-task skill injection), phone push & desktop toasts, and CrossDevice remote device control. Everything is done through a visual interface; no manual config-file editing required.
+**A management console for multiple AI coding tools + a local LLM inference console**: unified **skill management** and **MCP management** across all supported tools — **Claude Code, Codex, dsh (DeepSeek Harness), ZCode (Zhipu Agentic Dev Environment), pi (local pi coding agent), Qoder (AI IDE), OpenCode, WorkBuddy, and TRAE** — plus API provider switching for the two CLI tools without a graphical config UI (Claude Code, Codex), a built-in llama.cpp local model inference console, headless task dispatch for seven tools (with recurring tasks and per-task skill injection), phone push & desktop toasts, and CrossDevice remote device control. Everything is done through a visual interface; no manual config-file editing required.
 
 | Capability | Description |
 |---|---|
-| **Skill Management** | Auto-discovery of global/project-level skills on all nine tools, aggregation badges, cross-tool migration, recycle-bin restore, one-click sync of a project's skills to every missing tool |
-| **MCP Management** | Auto-discovery and **one-click install** of MCP servers on all nine tools, cross-tool migration (validated by a transport capability matrix), snapshot recycle bin, automatic/custom **descriptions**; secrets are masked/encrypted throughout |
+| **Skill Management** | Auto-discovery of global/project-level skills on all supported tools, aggregation badges, cross-tool migration, recycle-bin restore, one-click sync of a project's skills to every missing tool |
+| **MCP Management** | Auto-discovery and **one-click install** of MCP servers on all supported tools, cross-tool migration (validated by a transport capability matrix), snapshot recycle bin, automatic/custom **descriptions**; secrets are masked/encrypted throughout |
 | **API Switching** | One-click provider / model / API-key switching for the two CLI tools without a graphical UI (Claude Code, Codex), with automatic backup, atomic writes, and DPAPI-encrypted key storage; the other seven tools have their own provider UIs and are configured by the user in-app |
 | **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment, one-click profile creation for Claude Code / Codex |
 | **Task Dispatch** | Run any of the seven tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported. Uses the config you already set up in each app |
@@ -103,13 +103,13 @@ See the [migration reference table](docs/迁移对照表-三端API配置.md) (in
 
 All nine targets use the same skill format (a `<skill-name>/SKILL.md` directory with `name` and `description` frontmatter), so a4agent can manage them as one kind of resource.
 
-Skills page: skills from all nine tools aggregated into cards, tool badges showing presence and paths; "Project sources / Migration log / Recycle bin" live in the top-right corner, with a global/project view toggle:
+Skills page: skills from all supported tools aggregated into cards, tool badges showing presence and paths; "Project sources / Migration log / Recycle bin" live in the top-right corner, with a global/project view toggle:
 
-![Skills page — nine-tool skill aggregation cards and migration entries](assets/screenshots/skills-en.png)
+![Skills page — multi-tool skill aggregation cards and migration entries](assets/screenshots/skills-en.png)
 
 ### Discovery & Aggregation
 
-- Scans the **global** and **project-level** skill directories of all nine tools, and aggregates by frontmatter `name`: when a skill with the same name exists on several tools, it is badged as "already on N tools".
+- Scans the **global** and **project-level** skill directories of all supported tools, and aggregates by frontmatter `name`: when a skill with the same name exists on several tools, it is badged as "already on N tools".
 - **Project discovery works two ways.** Scan ranges default to every drive on the machine (each first-level folder counts as a project), *and* a4agent reads the history the AI tools already keep — Claude Code's project list, Codex session working directories, and the recent workspaces of VS Code-family editors — so projects nested at any depth show up without you pointing at them. Only projects containing at least one skill are listed.
 - The **Project sources** dialog lists what was auto-discovered (with the tool it came from), lets you ignore entries, add scan ranges with a folder picker, or restore the default ranges.
 - Codex's reserved global directories (`.system/` and other dot-prefixed dirs) are skipped automatically and not treated as user skills.
@@ -155,15 +155,15 @@ Skills page: skills from all nine tools aggregated into cards, tool badges showi
 
 ## MCP Management
 
-Except for TRAE (MCP config lives in an encrypted internal database and is read-only discoverable), each of the nine tools stores its MCP servers in its own config file; a4agent normalizes them into one view (`name` / `transport` / `command` / `args` / `env` / `url` / `headers`).
+Except for TRAE (MCP config lives in an encrypted internal database and is read-only discoverable), each of the supported tools stores its MCP servers in its own config file; a4agent normalizes them into one view (`name` / `transport` / `command` / `args` / `env` / `url` / `headers`).
 
-MCP page: servers across all nine tools aggregated into one card view — transport, description and host tool at a glance; "Install MCP" creates from scratch or bulk-imports pasted JSON:
+MCP page: servers across all supported tools aggregated into one card view — transport, description and host tool at a glance; "Install MCP" creates from scratch or bulk-imports pasted JSON:
 
-![MCP page — nine-tool server aggregation and one-click install](assets/screenshots/mcp-en.png)
+![MCP page — multi-tool server aggregation and one-click install](assets/screenshots/mcp-en.png)
 
 ### Discovery & Aggregation
 
-- Auto-discovers global and project-level MCP servers on all nine tools and aggregates same-name servers across tools ("already on N tools").
+- Auto-discovers global and project-level MCP servers on all supported tools and aggregates same-name servers across tools ("already on N tools").
 - **TRAE is read-only**: TRAE keeps user-level MCP config in an encrypted internal database (`ModularData/ai-agent/database.db`, not standard SQLite); the only plaintext side is the runtime cache `~/.trae-cn/mcps/<workspace>/<agent>/<server>/` (`SERVER_METADATA.json` + `tools/*.json`). a4agent reads **server names and tool lists** from that cache, labels the card "TRAE supports read-only discovery only", never fabricates connection settings, and offers no install/delete/migrate actions — do those inside TRAE. Override the cache location with `$A4AGENT_TRAE_MCP_CACHE_PATH`.
 - `env` / `headers` are always **masked** in detail views (key names only); the API never returns plaintext secrets.
 - Every server card shows a **description**: common servers are recognized automatically (a built-in digest library plus live npm registry lookups for npx packages, both cached with failure fallbacks), and you can also click "Describe" to write your own (stored locally, shared across tools, cleared when left empty).
@@ -386,7 +386,7 @@ Devices page: paired devices and LAN-discovered devices in separate sections, wi
 
 ### Agent Open Interaction (hand device control to AI agents)
 
-- The **Install control skill** button in the "Paired devices" section installs the CrossDevice control skill into agent skill folders, with three scopes: **global skill folders** (all nine tools), **project folder** (registered project roots), or a **custom folder**; existing same-name skills are never overwritten and are reported honestly
+- The **Install control skill** button in the "Paired devices" section installs the CrossDevice control skill into agent skill folders, with three scopes: **global skill folders** (all supported tools), **project folder** (registered project roots), or a **custom folder**; existing same-name skills are never overwritten and are reported honestly
 - Once installed, AI agents in your workspaces (Claude Code / Codex / ZCode etc.) discover the device capability via SKILL.md: each session starts with `GET /api/v1/devices/overview` to fetch a live view of paired devices, then calls remote command / screenshot / upload / download / task-history endpoints by device name (the backend listens on 127.0.0.1 only; its port is recorded in `%APPDATA%\a4agent\desktop.json`)
 - Honest boundaries: agents can **only operate paired devices** (pairing confirmation is a manual action by the device owner on the Devices page — agents cannot initiate new pairings); device credentials stay encrypted inside a4agent and never appear in any API response; agent-initiated operations are audited on the controlled device just like any other
 
@@ -457,8 +457,8 @@ a4agent/
 │   ├── responses_translator.py  # OpenAI Responses protocol translation
 │   ├── proxy_standalone.py   # standalone-process form of the translation proxy
 │   ├── crypto.py             # Windows DPAPI key encryption
-│   ├── skill_manager.py      # nine-tool skill discovery, aggregation, migration, recycle bin
-│   ├── mcp_manager.py        # nine-tool MCP discovery (TRAE read-only), installation, migration, snapshots
+│   ├── skill_manager.py      # multi-tool skill discovery, aggregation, migration, recycle bin
+│   ├── mcp_manager.py        # multi-tool MCP discovery (TRAE read-only), installation, migration, snapshots
 │   ├── task_engines.py       # headless task engine adapters (seven tools: commands & output parsing)
 │   ├── task_precheck.py      # three-step pre-flight checks (engine / config / real connectivity)
 │   ├── task_runner.py        # task runner (thread pool, process trees, timeout)

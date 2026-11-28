@@ -32,7 +32,7 @@ def db(tmp_path):
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    """隔离九端 skill 根、OpenCode 配置目录、数据目录与项目根列表。"""
+    """隔离多端 skill 根、OpenCode 配置目录、数据目录与项目根列表。"""
     ctx = {"data": tmp_path / "data", "projects_root": tmp_path / "projects"}
     monkeypatch.setenv("A4AGENT_DATA_DIR", str(ctx["data"]))
     for tool in ("CLAUDE", "CODEX", "DSH", "ZCODE", "PI", "QODER", "OPENCODE",
