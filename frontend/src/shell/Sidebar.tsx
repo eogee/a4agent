@@ -125,59 +125,60 @@ export function Sidebar({
           collapsed ? "justify-center px-0" : "justify-between",
         )}
       >
-        <button
-          type="button"
-          onClick={() => onNavigate("configs")}
-          className="flex min-w-0 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          title={collapsed ? "a4agent" : undefined}
-        >
-          <img src="/logo.png" alt="" className="size-[22px] shrink-0" />
-          <span className={cn("truncate text-[18px] font-semibold tracking-tight", collapsed && "sr-only")}>
-            a4agent
-          </span>
-        </button>
-
-        {variant === "drawer" ? (
+        {collapsed && variant === "desktop" ? (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             className="text-muted-foreground"
-            aria-label={t("关闭导航")}
-            onClick={onClose}
-          >
-            <X aria-hidden />
-          </Button>
-        ) : (
-          !collapsed && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              aria-label={t("收起侧栏")}
-              onClick={onToggleCollapsed}
-            >
-              <PanelLeftClose aria-hidden />
-            </Button>
-          )
-        )}
-      </div>
-
-      {collapsed && variant === "desktop" && (
-        <div className="shrink-0 px-2 pb-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="mx-auto text-muted-foreground"
             aria-label={t("展开侧栏")}
+            title={t("展开侧栏")}
             onClick={onToggleCollapsed}
           >
             <PanelLeftOpen aria-hidden />
           </Button>
-        </div>
-      )}
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate("configs")}
+              className="flex min-w-0 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              title={collapsed ? "a4agent" : undefined}
+            >
+              <img src="/logo.png" alt="" className="size-[22px] shrink-0" />
+              <span className={cn("truncate text-[18px] font-semibold tracking-tight", collapsed && "sr-only")}>
+                a4agent
+              </span>
+            </button>
+
+            {variant === "drawer" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                aria-label={t("关闭导航")}
+                onClick={onClose}
+              >
+                <X aria-hidden />
+              </Button>
+            ) : (
+              !collapsed && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={t("收起侧栏")}
+                  onClick={onToggleCollapsed}
+                >
+                  <PanelLeftClose aria-hidden />
+                </Button>
+              )
+            )}
+          </>
+        )}
+      </div>
 
       <OverlayScrollbar className="flex-1" scrollClassName="px-2 py-1">
         <nav className="flex flex-col" aria-label={t("主导航")}>
