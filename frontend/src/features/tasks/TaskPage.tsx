@@ -418,7 +418,6 @@ export function TaskPage() {
                     <span className="text-xs text-muted-foreground">#{loop.id}</span>
                     <span className="flex-1" />
                     <Switch
-                      size="sm"
                       checked={loop.enabled}
                       disabled={loop.status === "completed"}
                       aria-label={t("启用")}

@@ -231,15 +231,28 @@ def _sync_changelog() -> None:
 
 
 def _build_frontend() -> None:
-    """npm ci + npm run build，产出 frontend/dist 供 PyInstaller 打入。"""
+    """npm ci + npm run build，产出 frontend/dist 供 PyInstaller 打入。
+
+    npm ci 会先删光 node_modules；Windows 上原生模块（lightningcss 等）常被安全软件
+    瞬时占用导致 EPERM。此时降级为「沿用现有 node_modules 直接构建」并显式告警，
+    不让一次瞬态占用中断整个发布链。
+    """
     frontend = ROOT / "frontend"
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if npm is None:
         raise SystemExit("未找到 npm：请先安装 Node.js 并确保 npm 在 PATH 中")
-    for extra in (["ci"], ["run", "build"]):
-        cmd = [npm, *extra]
-        print("执行命令：", " ".join(cmd))
+    cmd = [npm, "ci"]
+    print("执行命令：", " ".join(cmd))
+    try:
         subprocess.run(cmd, cwd=str(frontend), check=True)
+    except subprocess.CalledProcessError:
+        print(
+            "警告：npm ci 失败（多为安全软件占用原生模块 EPERM）；"
+            "改用现有 node_modules 继续构建，如需干净依赖请关闭占用后重试"
+        )
+    cmd = [npm, "run", "build"]
+    print("执行命令：", " ".join(cmd))
+    subprocess.run(cmd, cwd=str(frontend), check=True)
 
 
 def _run_pyinstaller(onefile: bool, version: str) -> None:

@@ -161,6 +161,19 @@ class DesktopApi:
 
         return {"running": task_runner.outstanding_count()}
 
+    def open_url(self, url: str):
+        """用系统默认浏览器打开外部链接（pywebview 会吞掉 target=_blank，前端改走此 API）。"""
+        import webbrowser
+
+        target = str(url or "").strip()
+        if not target.lower().startswith(("http://", "https://")):
+            return {"ok": False}
+        try:
+            webbrowser.open(target)
+            return {"ok": True}
+        except Exception:  # noqa: BLE001 - 打开失败不影响应用
+            return {"ok": False}
+
     def quit_app(self):
         """应用内「退出」：放行关窗策略并关闭窗口，由 main() 统一回收后台资源。"""
         _STATE["quitting"] = True
@@ -286,7 +299,7 @@ def main() -> None:
     write_instance(port)
 
     win = webview.create_window(
-        "a4agent",
+        "",  # 标题置空：品牌只在侧栏出现一次，避免原生标题栏与页内重复
         f"http://127.0.0.1:{port}",
         width=1000,
         height=720,

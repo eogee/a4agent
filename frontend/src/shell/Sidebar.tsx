@@ -6,6 +6,7 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { NAV_GROUPS, type NavItem } from "@/config/nav";
 import { useUpdater } from "@/features/update/UpdateProvider";
 import { useI18n } from "@/i18n";
+import { openExternal } from "@/lib/external";
 import { cn } from "@/lib/utils";
 
 function LangSeg() {
@@ -190,6 +191,26 @@ export function Sidebar({
             </div>
           ))}
         </nav>
+        {!collapsed && variant === "desktop" && (
+          <a
+            href="https://eogee.com/activity/8"
+            target="_blank"
+            rel="noopener"
+            onClick={(event) => {
+              event.preventDefault();
+              openExternal("https://eogee.com/activity/8");
+            }}
+            className="mt-3 block overflow-hidden rounded-md border border-border transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            title={t("EOGEE · Qoder 大使邀请礼")}
+          >
+            <img
+              src="/qoder-ambassador-sidebar.png"
+              alt={t("EOGEE · Qoder 大使邀请礼")}
+              className="block w-full"
+              loading="lazy"
+            />
+          </a>
+        )}
       </OverlayScrollbar>
 
       <div className="shrink-0 border-t border-border p-2">

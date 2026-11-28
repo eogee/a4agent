@@ -17,6 +17,7 @@ interface PywebviewApi {
   select_file?: () => Promise<string | null>;
   running_tasks?: () => Promise<{ running: number }>;
   quit_app?: () => Promise<{ ok: boolean }>;
+  open_url?: (url: string) => Promise<{ ok: boolean }>;
 }
 
 declare global {

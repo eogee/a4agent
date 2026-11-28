@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { FeedbackDialog } from "@/features/feedback/FeedbackDialog";
 import { VersionDialog } from "@/features/update/VersionDialog";
 import { useI18n } from "@/i18n";
+import { openExternal } from "@/lib/external";
 
 async function copyText(value: string): Promise<boolean> {
   try {
@@ -69,6 +70,10 @@ export function Footer() {
           href="https://eogee.com"
           target="_blank"
           rel="noopener"
+          onClick={(event) => {
+            event.preventDefault();
+            openExternal("https://eogee.com");
+          }}
           className="transition-colors hover:text-foreground"
         >
           {t("官网 eogee.com")}
@@ -78,6 +83,10 @@ export function Footer() {
           href="https://eogee.com/article/83"
           target="_blank"
           rel="noopener"
+          onClick={(event) => {
+            event.preventDefault();
+            openExternal("https://eogee.com/article/83");
+          }}
           className="transition-colors hover:text-foreground"
         >
           {t("使用文档")}
@@ -87,6 +96,10 @@ export function Footer() {
           href="https://github.com/eogee/a4agent"
           target="_blank"
           rel="noopener"
+          onClick={(event) => {
+            event.preventDefault();
+            openExternal("https://github.com/eogee/a4agent");
+          }}
           className="transition-colors hover:text-foreground"
         >
           github.com/eogee/a4agent
@@ -103,10 +116,10 @@ export function Footer() {
         <button
           type="button"
           className="transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          title={t("复制 QQ 号")}
-          onClick={() => void copy("3886370035")}
+          title={t("复制邮箱")}
+          onClick={() => void copy("eogee@qq.com")}
         >
-          QQ 3886370035
+          {t("邮箱")} eogee@qq.com
         </button>
         <span aria-hidden>·</span>
         <button

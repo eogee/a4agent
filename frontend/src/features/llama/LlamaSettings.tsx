@@ -303,7 +303,6 @@ export function LlamaSettings({
 
         <label className="flex items-center gap-2 text-sm">
           <Switch
-            size="sm"
             checked={draft.infer.flash_attention}
             onCheckedChange={(checked) => patchInfer("flash_attention", checked)}
             aria-label={t("Flash Attention")}
@@ -366,7 +365,6 @@ export function LlamaSettings({
 
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <Switch
-            size="sm"
             checked={draft.run.auto_trim_ram}
             onCheckedChange={(checked) =>
               setDraft((current) => ({
