@@ -204,6 +204,11 @@ def ensure_schema() -> None:
                     "ADD COLUMN native_responses BOOLEAN NOT NULL DEFAULT 0"
                 )
             )
+        if "retired" not in pcols:
+            # 预置供应商下架标记（旧预置行保留可用，但不再出现在新建选择中）
+            conn.execute(
+                text("ALTER TABLE providers ADD COLUMN retired BOOLEAN NOT NULL DEFAULT 0")
+            )
 
         # 反馈表：v0.3.1 起改为「直接邮件送达」结构（截图/环境/日志/送达标志）；
         # 旧库的 issue_text / channel 列不再使用，SQLite 不便删列，保留不碍事

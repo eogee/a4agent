@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n";
 import { apiGet, apiSend } from "@/lib/api";
@@ -22,6 +23,7 @@ interface Provider {
   api_type: "anthropic" | "openai";
   native_responses: boolean;
   is_custom: boolean;
+  retired?: boolean;
   created_at: string;
 }
 
@@ -200,7 +202,7 @@ export function ProvidersPage({
                     {protocolLabel(provider)}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
-                    {provider.is_custom ? t("自定义") : t("预置")}
+                    {provider.is_custom ? t("自定义") : provider.retired ? t("预置（已下架）") : t("预置")}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex justify-end gap-1">
@@ -258,20 +260,20 @@ export function ProvidersPage({
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="provider-type">{t("协议类型")}</label>
-              <select
+              <Select
                 id="provider-type"
                 value={form.apiType}
-                onChange={(event) =>
+                onChange={(value) =>
                   setForm((current) => ({
                     ...current,
-                    apiType: event.target.value as "anthropic" | "openai",
+                    apiType: value as "anthropic" | "openai",
                   }))
                 }
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-              >
-                <option value="anthropic">{t("Anthropic（Claude Code 原生）")}</option>
-                <option value="openai">{t("OpenAI 兼容（走本地翻译代理）")}</option>
-              </select>
+                options={[
+                  { value: "anthropic", label: t("Anthropic（Claude Code 原生）") },
+                  { value: "openai", label: t("OpenAI 兼容（走本地翻译代理）") },
+                ]}
+              />
               <p className="text-xs text-muted-foreground">
                 {t("Codex 需使用 OpenAI 兼容（Responses）接口；上游原生支持 Responses 时可勾选下方开关直连，否则经本地代理。")}
               </p>

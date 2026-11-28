@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useI18n } from "@/i18n";
 import { apiGet, apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -472,18 +473,17 @@ export function LlamaWizard({
 
               {current === "model" && (
                 <div className="space-y-2">
-                  <select
+                  <Select
                     value={selectedModel}
-                    onChange={(event) => setSelectedModel(event.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-                  >
-                    <option value="">{t("请选择默认模型")}</option>
-                    {validModels.map((model) => (
-                      <option key={model.file_path} value={model.file_path}>
-                        {baseName(model.file_path)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSelectedModel}
+                    options={[
+                      { value: "", label: t("请选择默认模型") },
+                      ...validModels.map((model) => ({
+                        value: model.file_path,
+                        label: baseName(model.file_path),
+                      })),
+                    ]}
+                  />
                   {risk && (
                     <div className="rounded-md border border-border p-2 text-xs">
                       <p>{fmt("文件：{0}", baseName(risk.model.file_path))}</p>
@@ -491,7 +491,7 @@ export function LlamaWizard({
                         {fmt("架构：{0} · 层数 {1} · 量化 {2}", risk.model.arch || "-", risk.model.layers, risk.model.quant_label || "-")}
                       </p>
                       <p>
-                        {fmt("原生上下文：{0} · MTP：{1}", risk.model.native_context ? Math.round(risk.model.native_context / 1024) + "k" : "-", risk.model.has_nextn_tensors ? "✓" : "-")}
+                        {fmt("原生上下文：{0} · MTP：{1}", risk.model.native_context ? Math.round(risk.model.native_context / 1024) + "k" : "-", risk.model.has_nextn_tensors ? t("支持") : "-")}
                       </p>
                       {risk.risk && <p className="mt-1 text-warning">{risk.risk}</p>}
                     </div>

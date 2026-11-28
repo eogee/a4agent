@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n";
 import { apiGet, apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -240,12 +242,20 @@ export function PhonePage() {
               <h2 className="text-sm font-semibold">{t("手机推送")}</h2>
               <div className="mt-3 space-y-3 text-sm">
                 <label className="flex items-center gap-2">
-                  <input type="checkbox" className="size-4 accent-success" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+                  <Switch
+                    checked={enabled}
+                    onCheckedChange={setEnabled}
+                    aria-label={t("启用通知")}
+                  />
                   {t("启用通知")}
                   <span className="text-xs text-muted-foreground">{t("开启后，任务完成/失败/超时等终态实时推送手机")}</span>
                 </label>
                 <label className="flex items-center gap-2">
-                  <input type="checkbox" className="size-4 accent-success" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} />
+                  <Switch
+                    checked={desktop}
+                    onCheckedChange={setDesktop}
+                    aria-label={t("桌面横幅")}
+                  />
                   {t("桌面横幅")}
                   <span className="text-xs text-muted-foreground">{t("同一事件同时弹出 Windows 系统通知；与手机推送互不影响，可单独关闭")}</span>
                 </label>
@@ -352,15 +362,15 @@ export function PhonePage() {
                     </button>
                   </div>
                   <span className="text-sm font-medium">{t("作答等待")}</span>
-                  <select
-                    value={hook.timeout}
-                    onChange={(event) => void changeTimeout(Number(event.target.value))}
-                    className="h-8 rounded-md border border-input bg-card px-2 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-                  >
-                    {[30, 60, 120, 300].map((value) => (
-                      <option key={value} value={value}>{t(TIMEOUT_LABELS[value])}</option>
-                    ))}
-                  </select>
+                  <Select
+                    value={String(hook.timeout)}
+                    onChange={(value) => void changeTimeout(Number(value))}
+                    options={[30, 60, 120, 300].map((value) => ({
+                      value: String(value),
+                      label: t(TIMEOUT_LABELS[value]),
+                    }))}
+                    className="w-32"
+                  />
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {t("外出·手机优先模式下，手机超过这个时间没回复，就自动切回终端继续等。WorkBuddy 最多只能等 45 秒，选更大的值对它无效。")}
@@ -385,7 +395,14 @@ export function PhonePage() {
                               {item?.path ? middleEllipsis(item.path) : "—"}
                             </td>
                             <td className="px-3 py-1.5">
-                              <span className={item?.registered ? "text-success-strong" : "text-muted-foreground"}>
+                              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                <span
+                                  className={cn(
+                                    "size-1.5 rounded-full",
+                                    item?.registered ? "bg-success" : "bg-muted-foreground/40",
+                                  )}
+                                  aria-hidden
+                                />
                                 {item?.registered ? t("已注册") : t("未注册")}
                               </span>
                             </td>

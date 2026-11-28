@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
@@ -409,7 +410,8 @@ export function TaskPage() {
                     <ToolBadge tool={loop.tool} />
                     <span className="font-medium">{loop.name}</span>
                     {loop.running && (
-                      <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
+                        <span className="size-1.5 rounded-full bg-success" aria-hidden />
                         {t("执行中")}
                       </span>
                     )}
@@ -500,15 +502,16 @@ export function TaskPage() {
           )}
         </div>
 
-        <div className="mt-3 space-y-3">
+        <div className="mt-3 grid gap-x-4 gap-y-3 md:grid-cols-12">
           <Textarea
             rows={4}
+            className="md:col-span-12"
             value={prompt}
             placeholder={t("描述任务内容：目标、约束、期望产出。引擎会在后台执行并留下完整日志。")}
             onChange={(event) => setPrompt(event.target.value)}
           />
 
-          <div className="space-y-1">
+          <div className="space-y-1 md:col-span-12">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">{t("引擎")}</span>
               <Button
@@ -562,7 +565,7 @@ export function TaskPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 md:col-span-7">
             <Button type="button" size="sm" variant="outline" onClick={() => setPickerOpen(true)}>
               {t("选择技能…")}
             </Button>
@@ -586,7 +589,7 @@ export function TaskPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 md:col-span-5">
             <span className="text-sm font-medium">{t("工作目录")}</span>
             <Button type="button" size="sm" variant="outline" onClick={() => void chooseWorkdir()}>
               {t("选择文件夹…")}
@@ -601,7 +604,7 @@ export function TaskPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 md:col-span-12">
             <span className="text-sm font-medium">{t("使用模型")}</span>
             <span className="text-sm text-muted-foreground">{modelText || t("以实测为准")}</span>
             {scheduled && tool === "dsh" && (
@@ -622,38 +625,35 @@ export function TaskPage() {
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 md:col-span-7">
             <label className="space-y-1 text-sm">
               <span className="font-medium">{t("超时")}</span>
-              <select
-                value={timeoutSeconds}
-                onChange={(event) => setTimeoutSeconds(Number(event.target.value))}
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-              >
-                {timeoutChoices.map((seconds) => (
-                  <option key={seconds} value={seconds}>
-                    {fmt("{0} 分钟", Math.round(seconds / 60))}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={String(timeoutSeconds)}
+                onChange={(value) => setTimeoutSeconds(Number(value))}
+                options={timeoutChoices.map((seconds) => ({
+                  value: String(seconds),
+                  label: fmt("{0} 分钟", Math.round(seconds / 60)),
+                }))}
+              />
             </label>
 
             <label className="space-y-1 text-sm">
               <span className="font-medium">{t("执行计划")}</span>
-              <select
+              <Select
                 value={editingLoop ? "scheduled" : planMode}
                 disabled={editingLoop !== null}
-                onChange={(event) => changePlanMode(event.target.value as "now" | "scheduled")}
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35 disabled:opacity-60"
-              >
-                <option value="now">{t("立即执行")}</option>
-                <option value="scheduled">{t("按计划循环")}</option>
-              </select>
+                onChange={(value) => changePlanMode(value as "now" | "scheduled")}
+                options={[
+                  { value: "now", label: t("立即执行") },
+                  { value: "scheduled", label: t("按计划循环") },
+                ]}
+              />
             </label>
           </div>
 
           {scheduled && (
-            <div className="space-y-2 rounded-md border border-border p-2">
+            <div className="space-y-2 rounded-md border border-border p-2 md:col-span-12">
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="space-y-1 text-sm">
                   <span className="font-medium">{t("计划名称")}</span>
@@ -665,16 +665,16 @@ export function TaskPage() {
                 </label>
                 <label className="space-y-1 text-sm">
                   <span className="font-medium">{t("周期")}</span>
-                  <select
+                  <Select
                     value={scheduleType}
-                    onChange={(event) => setScheduleType(event.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-                  >
-                    <option value="interval">{t("每 N 分钟")}</option>
-                    <option value="daily">{t("每天")}</option>
-                    <option value="weekly">{t("每周")}</option>
-                    <option value="once">{t("一次性")}</option>
-                  </select>
+                    onChange={setScheduleType}
+                    options={[
+                      { value: "interval", label: t("每 N 分钟") },
+                      { value: "daily", label: t("每天") },
+                      { value: "weekly", label: t("每周") },
+                      { value: "once", label: t("一次性") },
+                    ]}
+                  />
                 </label>
               </div>
               {scheduleType === "interval" && (
@@ -742,7 +742,7 @@ export function TaskPage() {
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex justify-end md:col-span-5 md:col-start-8">
             <Button type="button" onClick={() => void submit()} disabled={submitting}>
               {editingLoop ? t("保存修改") : scheduled ? t("保存计划") : t("下发任务")}
             </Button>

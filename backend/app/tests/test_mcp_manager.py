@@ -22,6 +22,14 @@ from backend.app.models import McpMigration, McpTrash
 # ---------------- 基础设施 ----------------
 
 
+@pytest.fixture(autouse=True)
+def _clear_discover_cache():
+    """discover 结果缓存按 10s TTL 生效；测试间必须清空，避免读到上一个用例的数据。"""
+    mcp_manager.invalidate_discover_cache()
+    yield
+    mcp_manager.invalidate_discover_cache()
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     """隔离七端配置文件、dsh patch、数据目录与项目根列表。"""

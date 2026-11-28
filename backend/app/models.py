@@ -17,6 +17,7 @@ class Provider(Base):
     api_type = Column(String(20), nullable=False)  # anthropic / openai
     native_responses = Column(Boolean, default=False)  # OpenAI 兼容且原生支持 /responses，Codex 可直连
     is_custom = Column(Boolean, default=False)
+    retired = Column(Boolean, default=False)  # 已下架预置（新库不再播种；老库保留行，不可再被新建选用）
     created_at = Column(DateTime, default=datetime.now)
 
 

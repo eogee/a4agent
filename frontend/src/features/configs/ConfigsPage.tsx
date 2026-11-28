@@ -314,23 +314,17 @@ export function ConfigsPage({ intent, onConsumeIntent, onNavigate }: ConfigsPage
 
   return (
     <div className="space-y-4">
-      <section className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm">
-        <span className="shrink-0 text-sm text-muted-foreground">{t("当前生效：")}</span>
-        <div className="min-w-0 flex-1 text-sm">{renderStatus()}</div>
-        <Button type="button" size="sm" onClick={() => void openForm(null)}>
-          {t("新增配置")}
-        </Button>
-      </section>
-
       <section className="rounded-lg border border-border bg-card px-4 py-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="text-sm font-semibold">{t("代理服务")}</span>
+          <span className="shrink-0 text-sm text-muted-foreground">{t("当前生效：")}</span>
+          <div className="min-w-0 flex-1 text-sm">{renderStatus()}</div>
+          <span className="hidden h-4 w-px bg-border sm:block" aria-hidden />
           <span className="inline-flex items-center gap-1.5 text-sm" aria-live="polite">
             <span
               className={cn("size-2 rounded-full", running ? "bg-success" : "bg-muted-foreground/40")}
               aria-hidden
             />
-            <span className={running ? "font-medium text-success-strong" : "text-muted-foreground"}>
+            <span className={running ? "font-medium text-foreground" : "text-muted-foreground"}>
               {proxyLoading
                 ? t("加载中…")
                 : running
@@ -338,12 +332,14 @@ export function ConfigsPage({ intent, onConsumeIntent, onNavigate }: ConfigsPage
                   : t("未运行")}
             </span>
           </span>
-          <span className="flex-1" />
           {running && (
             <Button type="button" variant="outline" size="sm" onClick={() => setProxyConfirm(true)}>
               {t("关闭代理服务")}
             </Button>
           )}
+          <Button type="button" size="sm" onClick={() => void openForm(null)}>
+            {t("新增配置")}
+          </Button>
         </div>
       </section>
 

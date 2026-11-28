@@ -23,14 +23,15 @@ export function TaskStatusBadge({ status }: { status: TaskItem["status"] }) {
   return (
     <span
       className={cn(
-        "inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium",
-        status === "success" && "bg-accent text-accent-foreground",
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium",
+        status === "success" && "bg-muted text-foreground/80",
         status === "pending" && "bg-muted text-muted-foreground",
-        status === "running" && "bg-warning/10 text-warning",
+        status === "running" && "bg-accent text-accent-foreground",
         ["failed", "timeout", "precheck_failed"].includes(status) && "bg-destructive/10 text-destructive",
         status === "cancelled" && "bg-muted text-muted-foreground",
       )}
     >
+      {status === "running" && <span className="size-1.5 rounded-full bg-success" aria-hidden />}
       {t(STATUS_KEYS[status] ?? status)}
     </span>
   );
@@ -104,9 +105,13 @@ export function TaskDetailDialog({
                   <p className="font-medium">{t("预检步骤")}</p>
                   {(detail.precheck.steps ?? []).map((step, index) => (
                     <div key={`${step.label}-${index}`} className="flex items-center gap-2 text-xs" title={step.detail}>
-                      <span className={step.ok ? "text-success-strong" : "text-destructive"}>
-                        {step.ok ? "✓" : "×"}
-                      </span>
+                      <span
+                        className={cn(
+                          "size-1.5 shrink-0 rounded-full",
+                          step.ok ? "bg-success" : "bg-destructive",
+                        )}
+                        aria-hidden
+                      />
                       <span>{step.label}</span>
                       <span className="text-muted-foreground">· {step.ms ?? 0}ms</span>
                     </div>

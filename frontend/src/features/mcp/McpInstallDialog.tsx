@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
 import { apiSend } from "@/lib/api";
@@ -180,17 +181,14 @@ export function McpInstallDialog({
 
             <div className="space-y-1.5">
               <span className="text-sm font-medium">{t("安装到")}</span>
-              <select
+              <Select
                 value={tool}
-                onChange={(event) => changeTool(event.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-              >
-                {MCP_TOOLS.map((item) => (
-                  <option key={item} value={item}>
-                    {TOOL_LABELS[item] ?? item}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => changeTool(value)}
+                options={MCP_TOOLS.map((item) => ({
+                  value: item,
+                  label: TOOL_LABELS[item] ?? item,
+                }))}
+              />
               <p className="text-xs text-muted-foreground">{t("安装到全局配置（项目级请在迁移里选择）")}</p>
             </div>
 
@@ -217,17 +215,14 @@ export function McpInstallDialog({
                 </div>
                 <div className="space-y-1.5">
                   <span className="text-sm font-medium">{t("传输")}</span>
-                  <select
+                  <Select
                     value={transport}
-                    onChange={(event) => setTransport(event.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-                  >
-                    {capability.map((item) => (
-                      <option key={item} value={item}>
-                        {TRANSPORT_LABELS[item] ?? item}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTransport}
+                    options={capability.map((item) => ({
+                      value: item,
+                      label: TRANSPORT_LABELS[item] ?? item,
+                    }))}
+                  />
                 </div>
                 {transport === "stdio" ? (
                   <>

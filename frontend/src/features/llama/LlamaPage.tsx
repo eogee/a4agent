@@ -436,7 +436,7 @@ export function LlamaPage() {
                       <td className="px-2 py-1.5">
                         {model.native_context ? `${Math.round(model.native_context / 1024)}k` : "-"}
                       </td>
-                      <td className="px-2 py-1.5">{model.has_nextn_tensors ? "✓" : "-"}</td>
+                      <td className="px-2 py-1.5">{model.has_nextn_tensors ? t("支持") : "-"}</td>
                       <td className="px-2 py-1.5 text-right">
                         {model.is_default ? (
                           <span className="text-xs text-success-strong">{t("默认")}</span>
@@ -477,16 +477,6 @@ export function LlamaPage() {
               onSaved={loadAll}
             />
           )}
-
-          <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-            <h2 className="text-sm font-semibold">{t("运行日志")}</h2>
-            <pre
-              ref={logRef}
-              className="mt-2 max-h-56 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap"
-            >
-              {logs.length ? logs.map((line) => line.text).join("\n") : t("暂无日志")}
-            </pre>
-          </section>
 
           {connectInfo && (
             <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
@@ -534,6 +524,16 @@ export function LlamaPage() {
               </div>
             </section>
           )}
+
+          <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+            <h2 className="text-sm font-semibold">{t("运行日志")}</h2>
+            <pre
+              ref={logRef}
+              className="mt-2 max-h-56 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap"
+            >
+              {logs.length ? logs.map((line) => line.text).join("\n") : t("暂无日志")}
+            </pre>
+          </section>
         </>
       ) : null}
 

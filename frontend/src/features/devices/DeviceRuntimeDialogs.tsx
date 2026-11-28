@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useI18n } from "@/i18n";
 import { apiGet, apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -457,25 +458,20 @@ export function InstallSkillDialog({
           {scope === "project" && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-20 shrink-0 font-medium">{t("选择项目")}</span>
-              <select
+              <Select
                 value={projectPath}
-                onChange={(event) => setProjectPath(event.target.value)}
-                className="h-8 min-w-64 flex-1 rounded-md border border-input bg-card px-2 text-sm"
-              >
-                {projects === null ? (
-                  <option value="">{t("加载中…")}</option>
-                ) : projects === "error" ? (
-                  <option value="">{t("（项目列表加载失败）")}</option>
-                ) : projects.length === 0 ? (
-                  <option value="">{t("（尚无已注册项目，先在技能管理页注册）")}</option>
-                ) : (
-                  projects.map((path) => (
-                    <option key={path} value={path}>
-                      {path}
-                    </option>
-                  ))
-                )}
-              </select>
+                onChange={setProjectPath}
+                options={
+                  projects === null
+                    ? [{ value: "", label: t("加载中…") }]
+                    : projects === "error"
+                      ? [{ value: "", label: t("（项目列表加载失败）") }]
+                      : projects.length === 0
+                        ? [{ value: "", label: t("（尚无已注册项目，先在技能管理页注册）") }]
+                        : projects.map((path) => ({ value: path, label: path }))
+                }
+                className="min-w-64 flex-1"
+              />
             </div>
           )}
           {scope === "custom" && (

@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import shutil
+import time
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -517,8 +518,12 @@ def opencode_project_mcp_path(project_root: Path) -> Path:
     return candidates[0]
 
 
-def mcp_config_file(scope: str, tool: str, project: str | None) -> Path:
-    """(scope, tool, project) → 配置文件路径；未知组合抛 ValueError。"""
+def mcp_config_file(scope: str, tool: str, project: str | None, project_root: str | Path | None = None) -> Path:
+    """(scope, tool, project) → 配置文件路径；未知组合抛 ValueError。
+
+    project_root：已解析好的项目根目录。discover 批量场景必须传入，
+    否则每次调用都会重扫 project_dirs()（69 项目 × 5 端的平方级开销）。
+    """
     if tool in READ_ONLY_TOOLS:
         # TRAE 没有可写的明文 MCP 配置：任何试图拿"配置文件路径"去读写的调用
         # 都必须在这里失败，避免误写一份 TRAE 读不到的文件
@@ -543,11 +548,12 @@ def mcp_config_file(scope: str, tool: str, project: str | None) -> Path:
     if scope == "project":
         if not project:
             raise ValueError("项目级位置缺少项目名")
-        root = None
-        for proj in project_dirs():
-            if proj["project"] == project:
-                root = proj["root"]
-                break
+        root = Path(project_root) if project_root is not None else None
+        if root is None:
+            for proj in project_dirs():
+                if proj["project"] == project:
+                    root = proj["root"]
+                    break
         if root is None:
             raise ValueError(f"未找到项目：{project}")
         if tool == "claude":
@@ -1401,12 +1407,12 @@ def read_opencode_servers(path: Path, tool: str = "opencode", scope: str = "glob
     return servers
 
 
-def read_servers(scope: str, tool: str, project: str | None = None) -> list[dict]:
+def read_servers(scope: str, tool: str, project: str | None = None, project_root: str | Path | None = None) -> list[dict]:
     """从指定位置读取归一 server 列表（文件不存在返回空）。"""
     if tool == "trae":
         # 只读端没有项目级配置；全局走运行时缓存
         return read_trae_servers() if scope == "global" else []
-    path = mcp_config_file(scope, tool, project)
+    path = mcp_config_file(scope, tool, project, project_root=project_root)
     if tool == "claude":
         return read_claude_servers(path, tool, scope, project)
     if tool == "codex":
@@ -1654,6 +1660,7 @@ def load_mcp_descriptions() -> dict:
 
 def save_mcp_description(name: str, description: str) -> dict:
     """保存（或清空）单个 server 的自定义描述，返回最新描述表。"""
+    invalidate_discover_cache()
     data = load_mcp_descriptions()
     text = (description or "").strip()
     if text:
@@ -1729,12 +1736,29 @@ def _mask_server(server: dict) -> dict:
     return out
 
 
-def discover() -> dict:
+_discover_cache: dict = {"ts": 0.0, "data": None}
+_DISCOVER_TTL_SECS = 10.0
+
+
+def invalidate_discover_cache() -> None:
+    """任何写操作（迁移/删除/回收站/描述/安装）后失效 discover 结果缓存。"""
+    _discover_cache["ts"] = 0.0
+    _discover_cache["data"] = None
+
+
+def discover(force: bool = False) -> dict:
     """全量发现：全局与各项目的 server 聚合结果。
 
     项目级遍历与 roots 都从 TOOLS / DASH_SCOPE_CAPABILITY 推导，新增端不必
     在这里补一行——漏补的后果是「静默不显示」，比报错更难发现。
+    force=True 绕过 10s 结果缓存（「刷新」按钮用）。
     """
+    if (
+        not force
+        and _discover_cache["data"] is not None
+        and time.time() - _discover_cache["ts"] < _DISCOVER_TTL_SECS
+    ):
+        return _discover_cache["data"]
     custom = load_mcp_descriptions()
     global_entries: list[dict] = []
     for tool in TOOLS:
@@ -1744,14 +1768,15 @@ def discover() -> dict:
             global_entries.extend(read_servers("global", tool))
 
     projects_out = []
-    for proj in project_dirs():
+    projects = project_dirs()  # 只解析一次：下面传 project_root 复用，避免平方级重扫
+    for proj in projects:
         entries: list[dict] = []
         # 按各端自己声明的项目级能力遍历，不写死端清单：
         # 新增端时忘了改这里，它的项目级配置会整段不显示（静默漏项）。
         for tool in TOOLS:
             if "project" not in DASH_SCOPE_CAPABILITY.get(tool, ()):
                 continue
-            entries.extend(read_servers("project", tool, proj["project"]))
+            entries.extend(read_servers("project", tool, proj["project"], project_root=proj["root"]))
         if not entries:
             continue
         projects_out.append(
@@ -1764,7 +1789,7 @@ def discover() -> dict:
             }
         )
 
-    return {
+    result = {
         "global": _aggregate(global_entries, mask=True, descriptions=custom),
         "projects": projects_out,
         # 同样按 TOOLS 生成，新增端自动带上路径
@@ -1780,6 +1805,9 @@ def discover() -> dict:
         "read_only": list(READ_ONLY_TOOLS),
         "read_only_note": TRAE_MCP_READ_ONLY_NOTE,
     }
+    _discover_cache["data"] = result
+    _discover_cache["ts"] = time.time()
+    return result
 
 
 def server_content(scope: str, tool: str, project: str | None, name: str) -> dict:
@@ -1822,6 +1850,7 @@ def trash_dir() -> Path:
 
 def purge_expired(db) -> int:
     """惰性清理超过 30 天的回收站条目。"""
+    invalidate_discover_cache()
     from . import models
 
     deadline = datetime.now() - timedelta(days=TRASH_KEEP_DAYS)
@@ -1907,6 +1936,7 @@ def _write_snapshot(payload: dict) -> Path:
 
 def delete_to_trash(db, descriptor: dict) -> dict:
     """删除某端某个 server（移除配置片段 → 快照进回收站）。"""
+    invalidate_discover_cache()
     from . import models
 
     if descriptor.get("tool") in READ_ONLY_TOOLS:
@@ -1964,6 +1994,7 @@ def list_trash(db) -> dict:
 
 def restore_from_trash(db, trash_id: int) -> dict:
     """从快照恢复：env 解密后写回原配置文件；原位置被占用时报错。"""
+    invalidate_discover_cache()
     from . import models
 
     item = db.query(models.McpTrash).filter(models.McpTrash.id == trash_id).first()
@@ -1995,6 +2026,7 @@ def restore_from_trash(db, trash_id: int) -> dict:
 
 
 def delete_permanent(db, trash_id: int) -> dict:
+    invalidate_discover_cache()
     from . import models
 
     item = db.query(models.McpTrash).filter(models.McpTrash.id == trash_id).first()
@@ -2059,6 +2091,7 @@ def parse_mcp_json(text: str) -> list[dict]:
 
 def import_servers(scope: str, tool: str, project: str | None, parsed: list[dict]) -> dict:
     """批量安装（JSON 导入）多个 server：逐条独立安装，单条失败不中断。"""
+    invalidate_discover_cache()
     installed: list[dict] = []
     failed: list[dict] = []
     for s in parsed:
@@ -2078,6 +2111,7 @@ def create_server(scope: str, tool: str, project: str | None, fields: dict) -> d
     先备份目标配置文件，只增不删既有 server，敏感字段写入配置（无可避免，
     与迁移一致），返回脱敏后的 server 详情。
     """
+    invalidate_discover_cache()
     if tool not in TOOLS:
         raise ValueError(f"未知工具：{tool}")
     if scope not in ("global", "project"):
@@ -2137,6 +2171,7 @@ def migrate(db, sources: list[dict], targets: list[dict]) -> dict:
     先快照进回收站再写入；传输能力不匹配的组合（如 sse → dsh）整对失败并
     留日志，不静默降级。
     """
+    invalidate_discover_cache()
     from . import models
 
     if not sources:

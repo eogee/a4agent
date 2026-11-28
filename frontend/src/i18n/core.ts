@@ -4,11 +4,12 @@ import wf2 from "./dict.wf2.json";
 import wf3 from "./dict.wf3.json";
 import wf4 from "./dict.wf4.json";
 import wf5 from "./dict.wf5.json";
+import ui from "./dict.ui.json";
 
 export type Lang = "zh" | "en";
 
-const DICT: Record<string, string> = { ...base.dict, ...wf1.dict, ...wf2.dict, ...wf3.dict, ...wf4.dict, ...wf5.dict };
-const PATTERNS = [...base.patterns, ...wf1.patterns, ...wf2.patterns, ...wf3.patterns, ...wf4.patterns, ...wf5.patterns] as Array<[string, string]>;
+const DICT: Record<string, string> = { ...base.dict, ...wf1.dict, ...wf2.dict, ...wf3.dict, ...wf4.dict, ...wf5.dict, ...ui.dict };
+const PATTERNS = [...base.patterns, ...wf1.patterns, ...wf2.patterns, ...wf3.patterns, ...wf4.patterns, ...wf5.patterns, ...ui.patterns] as Array<[string, string]>;
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();

@@ -27,6 +27,7 @@ class ProviderUpdate(BaseModel):
 
 class ProviderOut(ProviderBase):
     id: int
+    retired: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

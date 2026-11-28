@@ -131,7 +131,7 @@ export function AppShell() {
       >
         <div className="min-h-0 flex-1">
           <OverlayScrollbar className="h-full">
-            <div className="mx-auto w-full max-w-[1200px] px-4 pb-6 md:px-6">
+            <div className="mx-auto w-full max-w-[1280px] px-4 pb-6 md:px-6">
               <PageHeader title={t(current.label)} description={t(current.description)} />
               {content}
             </div>

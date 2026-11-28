@@ -190,10 +190,16 @@ export function McpPage() {
   const [deleteCopy, setDeleteCopy] = useState<McpCopy | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setError("");
     try {
-      setData(await apiGet<McpDiscover>("/mcp/discover"));
+      const data = await apiGet<McpDiscover>(`/mcp/discover${force ? "?refresh=1" : ""}`);
+      setData(data);
+      try {
+        localStorage.setItem("a4agent.mcp.snapshot", JSON.stringify(data));
+      } catch {
+        /* 快照写失败不影响本次展示 */
+      }
     } catch (err) {
       setError(errorMessage(err, fmt));
     } finally {
@@ -202,6 +208,15 @@ export function McpPage() {
   }, [fmt]);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem("a4agent.mcp.snapshot");
+      if (raw) {
+        setData(JSON.parse(raw) as McpDiscover);
+        setLoading(false);
+      }
+    } catch {
+      /* 快照损坏按无缓存处理 */
+    }
     void load();
   }, []);
 
@@ -359,7 +374,7 @@ export function McpPage() {
         <Button type="button" size="xs" onClick={() => setInstallOpen(true)}>
           {t("安装 MCP")}
         </Button>
-        <Button type="button" size="xs" variant="outline" disabled={loading} onClick={() => void load()}>
+        <Button type="button" size="xs" variant="outline" disabled={loading} onClick={() => void load(true)}>
           {t("刷新")}
         </Button>
       </section>

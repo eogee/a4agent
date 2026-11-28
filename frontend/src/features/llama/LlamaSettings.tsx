@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n";
 import { apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -169,14 +171,21 @@ export function LlamaSettings({
                 <tr key={backend} className="border-b border-border last:border-0">
                   <td className="px-3 py-2 font-medium">{backendLabel(backend)}</td>
                   <td className="px-3 py-2 text-muted-foreground">
-                    {current ? t("使用中") : installed ? t("已安装") : t("未安装")}
+                    {current ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="size-1.5 rounded-full bg-success" aria-hidden />
+                        {t("正在使用")}
+                      </span>
+                    ) : installed ? (
+                      t("已安装")
+                    ) : (
+                      t("未安装")
+                    )}
                   </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{adaptation}</td>
                   <td className="px-3 py-2">
                     <div className="flex justify-end">
-                      {current ? (
-                        <span className="text-xs text-success-strong">✓ {t("当前")}</span>
-                      ) : installed ? (
+                      {current ? null : installed ? (
                         <Button
                           type="button"
                           size="xs"
@@ -207,7 +216,7 @@ export function LlamaSettings({
         </table>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1 sm:col-span-2">
           <span className="text-sm font-medium">{t("监听地址")}</span>
           <div className="flex flex-wrap gap-4">
@@ -280,24 +289,24 @@ export function LlamaSettings({
 
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor="llama-kv">KV 缓存</label>
-          <select
+          <Select
             id="llama-kv"
             value={draft.infer.kv_level}
-            onChange={(event) => patchInfer("kv_level", event.target.value)}
-            className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/35"
-          >
-            <option value="f16">f16</option>
-            <option value="q8_0">q8_0</option>
-            <option value="q4_0">q4_0</option>
-          </select>
+            onChange={(value) => patchInfer("kv_level", value)}
+            options={[
+              { value: "f16", label: "f16" },
+              { value: "q8_0", label: "q8_0" },
+              { value: "q4_0", label: "q4_0" },
+            ]}
+          />
         </div>
 
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-success"
+          <Switch
+            size="sm"
             checked={draft.infer.flash_attention}
-            onChange={(event) => patchInfer("flash_attention", event.target.checked)}
+            onCheckedChange={(checked) => patchInfer("flash_attention", checked)}
+            aria-label={t("Flash Attention")}
           />
           {t("Flash Attention")}
         </label>
@@ -356,16 +365,16 @@ export function LlamaSettings({
         </div>
 
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input
-            type="checkbox"
-            className="size-4 accent-success"
+          <Switch
+            size="sm"
             checked={draft.run.auto_trim_ram}
-            onChange={(event) =>
+            onCheckedChange={(checked) =>
               setDraft((current) => ({
                 ...current,
-                run: { ...current.run, auto_trim_ram: event.target.checked },
+                run: { ...current.run, auto_trim_ram: checked },
               }))
             }
+            aria-label={t("运行就绪后定时释放文件缓存")}
           />
           {t("运行就绪后定时释放文件缓存")}
         </label>

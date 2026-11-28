@@ -50,7 +50,7 @@
   --destructive-foreground: #ffffff;
   --success: #16baaa;
   --success-strong: #0f766e;
-  --warning: #b45309;
+  --warning: #b0563a; /* 警示沿用陶土色族（不引入琥珀） */
   --border: #e2e8e8;
   --input: #d3d9d9;
   --ring: #16baaa;
@@ -166,4 +166,104 @@ body {
   color: var(--success-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* 全局细滚动条（弱化）：8px 半透明圆条、无箭头、轨道透明。
+   优先使用 OverlayScrollbar 组件的容器不叠两层样式。 */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(28, 30, 33, 0.18);
+  border-radius: 99px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(28, 30, 33, 0.3);
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* 复选/单选（E 精勾式）：全站自绘，勾形只存在于控件内部。 */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #cdd6d6;
+  border-radius: 4px;
+  background: #fff;
+  display: inline-block;
+  vertical-align: -3px;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+input[type="checkbox"]:hover {
+  border-color: #9fb0b0;
+}
+input[type="checkbox"]:checked {
+  background: #1c1e21;
+  border-color: #1c1e21;
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 4.2px;
+  top: 1.5px;
+  width: 4.6px;
+  height: 8.6px;
+  border: 1.6px solid #fff;
+  border-top: 0;
+  border-left: 0;
+  border-radius: 1px;
+  transform: rotate(42deg);
+}
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid rgba(28, 30, 33, 0.55);
+  outline-offset: 2px;
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #cdd6d6;
+  border-radius: 99px;
+  background: #fff;
+  display: inline-block;
+  vertical-align: -3px;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+input[type="radio"]:hover {
+  border-color: #9fb0b0;
+}
+input[type="radio"]:checked {
+  border-color: #1c1e21;
+}
+input[type="radio"]:checked::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 99px;
+  background: #1c1e21;
+}
+input[type="radio"]:focus-visible {
+  outline: 2px solid rgba(28, 30, 33, 0.55);
+  outline-offset: 2px;
+}
+input[type="radio"]:disabled {
+  opacity: 0.4;
+  cursor: default;
 }

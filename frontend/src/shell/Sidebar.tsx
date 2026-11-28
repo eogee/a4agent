@@ -107,9 +107,6 @@ export function Sidebar({
             : "text-muted-foreground hover:bg-muted hover:text-foreground",
         )}
       >
-        {selected && (
-          <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-success" aria-hidden />
-        )}
         <Icon
           className={cn("size-4 shrink-0", selected && "text-success-strong")}
           aria-hidden

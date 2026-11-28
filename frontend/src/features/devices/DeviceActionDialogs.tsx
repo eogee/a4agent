@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useI18n } from "@/i18n";
 import { apiGet, apiPostForm, apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -144,15 +145,16 @@ export function CommandDialog({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="w-14 shrink-0 font-medium">Shell</label>
-            <select
+            <Select
               value={shell}
-              onChange={(event) => setShell(event.target.value)}
-              className="h-8 rounded-md border border-input bg-card px-2 text-sm"
-            >
-              <option value="cmd">cmd</option>
-              <option value="powershell">powershell</option>
-              <option value="none">{t("none（直接执行）")}</option>
-            </select>
+              onChange={setShell}
+              options={[
+                { value: "cmd", label: "cmd" },
+                { value: "powershell", label: "powershell" },
+                { value: "none", label: t("none（直接执行）") },
+              ]}
+              className="w-40"
+            />
             <span className="text-xs text-muted-foreground">{t("超时默认 60 秒")}</span>
             <span className="flex-1" />
             <Button type="button" onClick={() => void run()} disabled={running}>
@@ -223,18 +225,19 @@ export function ScreenshotDialog({
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>{t("显示器")}</span>
-          <select
-            value={monitor}
-            onChange={(event) => {
-              setMonitor(Number(event.target.value));
+          <Select
+            value={String(monitor)}
+            onChange={(value) => {
+              setMonitor(Number(value));
               setStamp(Date.now());
             }}
-            className="h-8 rounded-md border border-input bg-card px-2 text-sm"
-          >
-            <option value={-1}>{t("全部（虚拟桌面）")}</option>
-            <option value={0}>{t("显示器 1")}</option>
-            <option value={1}>{t("显示器 2")}</option>
-          </select>
+            options={[
+              { value: "-1", label: t("全部（虚拟桌面）") },
+              { value: "0", label: t("显示器 1") },
+              { value: "1", label: t("显示器 2") },
+            ]}
+            className="w-44"
+          />
           <Button type="button" size="sm" onClick={() => setStamp(Date.now())}>
             {t("刷新")}
           </Button>

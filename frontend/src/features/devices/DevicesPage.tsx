@@ -471,13 +471,16 @@ export function DevicesPage() {
                   return (
                     <tr key={`${entry.ip}:${entry.port}`} className="border-b border-border last:border-0">
                       <td className="px-3 py-1.5">
-                        <span
-                          className={cn(
-                            "text-xs",
-                            online === true && "text-success-strong",
-                            online === false && "text-muted-foreground",
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                          {online !== null && (
+                            <span
+                              className={cn(
+                                "size-1.5 rounded-full",
+                                online ? "bg-success" : "bg-muted-foreground/40",
+                              )}
+                              aria-hidden
+                            />
                           )}
-                        >
                           {online === null ? "—" : online ? t("在线") : t("离线")}
                         </span>
                       </td>
