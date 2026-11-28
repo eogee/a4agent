@@ -406,6 +406,7 @@ export function DevicesPage() {
                         key={kind}
                         type="button"
                         size="xs"
+                        variant="outline"
                         onClick={() => setAction({ kind, device })}
                       >
                         {label}
@@ -504,6 +505,7 @@ export function DevicesPage() {
                           <Button
                             type="button"
                             size="xs"
+                            variant="outline"
                             onClick={() => setPairTarget({ ip: entry.ip, port: entry.port })}
                           >
                             {t("发起配对")}
