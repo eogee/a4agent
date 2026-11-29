@@ -55,7 +55,7 @@ export function ProviderPicker({
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color] duration-150 focus-visible:border-foreground"
+        className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-success focus-visible:shadow-[0_0_0_3px_rgba(22,186,170,0.18)]"
       >
         <span className={cn("truncate", !selected && "text-muted-foreground")}>
           {selected ? `${selected.name}${suffix(selected)}` : t("选择或搜索服务商")}
