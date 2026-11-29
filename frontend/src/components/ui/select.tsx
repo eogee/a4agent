@@ -47,7 +47,7 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-success focus-visible:shadow-[0_0_0_3px_rgba(22,186,170,0.18)] disabled:opacity-50"
+        className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm shadow-sm outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-success focus-visible:shadow-[0_0_0_2px_rgba(22,186,170,0.18)] disabled:opacity-50"
       >
         <span className="truncate">{selected?.label ?? ""}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
