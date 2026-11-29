@@ -121,15 +121,17 @@ export function TaskDetailDialog({
               {detail.error_summary && (
                 <p className="text-sm text-destructive">{detail.error_summary}</p>
               )}
-              <div>
-                <p className="mb-1 font-medium">{t("产出")}</p>
-                <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {detail.output || t("（无产出）")}
-                </pre>
-                {detail.output_truncated && (
-                  <p className="mt-1 text-xs text-warning">{t("产出过长，仅显示尾部。")}</p>
-                )}
-              </div>
+              {detail.output && (
+                <div>
+                  <p className="mb-1 font-medium">{t("产出")}</p>
+                  <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {detail.output}
+                  </pre>
+                  {detail.output_truncated && (
+                    <p className="mt-1 text-xs text-warning">{t("产出过长，仅显示尾部。")}</p>
+                  )}
+                </div>
+              )}
             </div>
           ) : null}
         </OverlayScrollbar>

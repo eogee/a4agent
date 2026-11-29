@@ -177,6 +177,9 @@ def ensure_schema() -> None:
                 conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN skill_links TEXT DEFAULT ''"))
             if "model_lock" not in tcols:
                 conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN model_lock TEXT DEFAULT ''"))
+            if "output_text" not in tcols:
+                # 详情只展示解析后的最终答复：历史行留空，读取时回读文件补解析
+                conn.execute(text("ALTER TABLE agent_tasks ADD COLUMN output_text TEXT DEFAULT ''"))
 
         lcols = {row[1] for row in conn.execute(text("PRAGMA table_info(loops)"))}
         if lcols and "skills" not in lcols:

@@ -1160,6 +1160,16 @@ def _parse_pi(stdout: str, exit_code: int) -> dict:
         # 一条 JSON 事件都没有 = 引擎跑在文本模式（旧运行版本没带 --mode json），
         # 此时 stdout 本身就是最终答复，不能因为「没有 message_end」判失败
         text = raw
+    # 多轮里中间轮的过程叙述不算产出：详情/通知要的是收尾那段话
+    last_text = ""
+    if last:
+        last_text = "\n".join(
+            str(part.get("text") or "").strip()
+            for part in (last.get("content") or [])
+            if isinstance(part, dict)
+            and part.get("type") == "text"
+            and str(part.get("text") or "").strip()
+        )
     stop = str(last.get("stopReason") or "")
     error = ""
     if stop in ("error", "aborted") and last:
@@ -1180,7 +1190,8 @@ def _parse_pi(stdout: str, exit_code: int) -> dict:
         detail = _failure_summary([t.strip() for t in (stdout or "").splitlines() if t.strip()])
         error = f"引擎退出码 {exit_code}" + (f"：{detail}" if detail else "")
 
-    return {"ok": not error, "text": text, "error": error, "usage": usage}
+    return {"ok": not error, "text": text, "last_output": last_text,
+            "error": error, "usage": usage}
 
 
 def _parse_flat(stdout: str, exit_code: int) -> dict:

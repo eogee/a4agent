@@ -167,17 +167,23 @@ def test_create_task_accepts_all_six_engines(db):
 # ---------------- 列表 / 详情 ----------------
 
 
-def test_detail_includes_output_tail(db, tmp_path):
+def test_detail_includes_final_answer(db, tmp_path):
+    """详情「产出」只给解析后的终稿；历史行没有 output_text 时回读文件补解析。"""
     row = AgentTask(
         prompt="跑一下", tool="pi", status=task_runner.SUCCESS, timeout_seconds=600,
         output_path=str(tmp_path / "7.jsonl"),
     )
-    (tmp_path / "7.jsonl").write_text('{"type":"agent_end"}\n噪声行\n', encoding="utf-8")
+    (tmp_path / "7.jsonl").write_text(
+        '{"type":"message_end","message":{"role":"assistant",'
+        '"content":[{"type":"text","text":"最终答复"}],"stopReason":"stop"}}\n'
+        '{"type":"agent_end","messages":[{"role":"system","content":"噪声行"}]}\n',
+        encoding="utf-8",
+    )
     db.add(row)
     db.commit()
 
     detail = tasks_api.task_detail(row.id, db=db)
-    assert detail["output"].startswith('{"type":"agent_end"}')
+    assert detail["output"] == "最终答复"
     assert detail["output_truncated"] is False
 
 

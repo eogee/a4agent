@@ -112,6 +112,9 @@ def test_success_path_writes_output_and_notifies(env, monkeypatch):
     from pathlib import Path
 
     assert "任务完成" in Path(row.output_path).read_text(encoding="utf-8")
+    assert row.output_text == "任务完成"
+    payload = task_runner.task_payload(row, include_output=True)
+    assert payload["output"] == "任务完成"
     assert env.events and env.events[0]["status"] == task_runner.SUCCESS
     db.close()
 
@@ -287,9 +290,29 @@ def test_missing_row_is_ignored(env, monkeypatch):
     assert env.events == []
 
 
-def test_payload_and_tail_output(env, monkeypatch, tmp_path):
+def test_payload_output_shows_final_answer_not_raw_log(env, tmp_path):
+    """历史行（output_text 为空）回读文件补解析：详情只给终稿，不贴 JSONL 原文。"""
     out = tmp_path / "3.jsonl"
-    out.write_text('{"type":"agent_end"}\n', encoding="utf-8")
+    out.write_text(
+        json.dumps(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "最终结论"}],
+                    "stopReason": "stop",
+                },
+            },
+            ensure_ascii=False,
+        )
+        + "\n"
+        + json.dumps(
+            {"type": "agent_end", "messages": [{"role": "system", "content": "x" * 5000}]},
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     db = env.maker()
     task = _new_task(
         db, status=task_runner.SUCCESS, output_path=str(out),
@@ -299,7 +322,7 @@ def test_payload_and_tail_output(env, monkeypatch, tmp_path):
     assert payload["tool_label"] == "Pi"
     assert payload["status"] == task_runner.SUCCESS
     assert payload["duration_seconds"] == 0
-    assert "agent_end" in payload["output"]
+    assert payload["output"] == "最终结论"
     assert payload["output_truncated"] is False
     db.close()
 

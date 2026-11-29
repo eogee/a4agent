@@ -177,6 +177,8 @@ class AgentTask(Base):
     exit_code = Column(Integer, nullable=True)
     error_summary = Column(Text, default="")
     output_path = Column(String(500), default="")
+    # 解析后的最终答复（详情「产出」块的数据源）；原始 stdout 只留在 output_path 文件里
+    output_text = Column(Text, default="")
     precheck_result = Column(Text, default="")  # 预检明细 JSON（步骤/耗时/失败原因）
     precheck_ms = Column(Integer, nullable=True)
     # 循环任务的运行记录也落这张表：非空 loop_id 即「由循环调度触发的那一次运行」。

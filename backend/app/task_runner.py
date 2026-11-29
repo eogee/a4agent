@@ -164,6 +164,8 @@ def _execute(task_id: int) -> None:
         task.exit_code = exit_code
         task.error_summary = error
         task.output_path = str(path)
+        # 终稿落库，详情「产出」只读这一份；原始 stdout/JSONL 继续留在文件里
+        task.output_text = str(parsed.get("last_output") or parsed.get("text") or "")
         task.finished_at = datetime.now()
         db.commit()
         task_notify.notify(
@@ -454,16 +456,6 @@ def _clamp_timeout(value) -> int:
     return max(30, min(seconds, MAX_TIMEOUT_SECONDS))
 
 
-def _read_tail(path: Path) -> str:
-    if not path.exists():
-        return ""
-    size = path.stat().st_size
-    with path.open("rb") as fh:
-        if size > OUTPUT_TAIL_BYTES:
-            fh.seek(-OUTPUT_TAIL_BYTES, os.SEEK_END)
-        return fh.read().decode("utf-8", "replace")
-
-
 def _read_all(path: Path) -> str:
     """解析用全文读取。
 
@@ -473,6 +465,44 @@ def _read_all(path: Path) -> str:
     if not path.exists():
         return ""
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _output_text_of(task) -> str:
+    """详情「产出」文本：优先落库的终稿；历史行没有则回读文件补解析。
+
+    原始 stdout（pi 的 JSONL 事件流、OpenCode 的会话导出）含图片 base64 等
+    噪声，只作为文件留在 output_path，不再进接口。
+    """
+    text = (task.output_text or "").strip()
+    if text:
+        return text
+    path = Path(task.output_path) if task.output_path else None
+    if path is None or not path.exists():
+        return ""
+    if task.tool in task_engines.HTTP_ENGINES:
+        return _opencode_final_text(path)
+    try:
+        parsed = task_engines.parse_output(task.tool, _read_all(path), int(task.exit_code or 0))
+    except ValueError:
+        return ""
+    return str(parsed.get("last_output") or parsed.get("text") or "").strip()
+
+
+def _opencode_final_text(path: Path) -> str:
+    """历史 OpenCode 任务：导出文件带 messages 时取收尾段；纯文本原样返回。
+
+    导出接口的老格式（会话对象）取不到消息列表时只能放弃——宁可空，不贴
+    一整份带 base64 的转录 JSON。
+    """
+    raw = _read_all(path)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw.strip()
+    messages = data.get("messages") if isinstance(data, dict) else None
+    if not isinstance(messages, list):
+        return ""
+    return opencode_client.last_assistant_text(messages).strip()
 
 
 def _no_window_flags() -> int:
@@ -612,9 +642,13 @@ def task_payload(task, include_output: bool = False) -> dict:
         "skills": _skills_of(task),
     }
     if include_output:
-        text = _read_tail(Path(task.output_path)) if task.output_path else ""
+        text = _output_text_of(task)
+        if len(text) > OUTPUT_TAIL_BYTES:
+            text = text[-OUTPUT_TAIL_BYTES:]
+            data["output_truncated"] = True
+        else:
+            data["output_truncated"] = False
         data["output"] = text
-        data["output_truncated"] = len(text) >= OUTPUT_TAIL_BYTES
         # 详情额外给回收依据摘要，便于排查残留（方案 §8）；列表不带
         data["skill_links"] = _links_of(task)
     return data
