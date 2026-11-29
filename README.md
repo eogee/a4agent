@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
   <a href="https://eogee.com/activity/8"><img src="assets/qoder-ambassador-banner-en.png" width="100%" alt="Qoder Ambassador Gift — 2-week free trial, 300 credits plus an extra 500 for new users"></a>
 </p>
 
-[Qoder](https://qoder.com) is an agentic workbench for AI coding. Register Qoder through EOGEE's ambassador invite link and new users can claim the "Ambassador Gift":
+Qoder is an agentic workbench for AI coding. Register Qoder through EOGEE's ambassador invite link and new users can claim the "Ambassador Gift":
 
 - **2-week free trial**: enjoy Qoder Pro-tier benefits right after registration
 - **300 credits + an extra 500 credits**: claimed via the ambassador invite link (China site)
