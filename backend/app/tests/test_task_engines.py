@@ -625,6 +625,24 @@ def test_parse_pi_empty_output_is_failure():
     assert "无文本产出" in out["error"]
 
 
+def test_parse_pi_text_mode_output_is_accepted():
+    """文本模式不会产生任何 JSON 事件：stdout 就是最终答复，不能判「无文本产出」。"""
+    out = task_engines.parse_output("pi", "已按 bili-news-index 技能跑完一轮，产出 outputs/INDEX.md。", 0)
+    assert out["ok"] is True
+    assert out["text"].startswith("已按 bili-news-index")
+
+
+def test_parse_pi_json_events_without_text_still_fail():
+    """文本兜底只对「零 JSON 事件」生效：JSONL 里没有文本仍然算失败。"""
+    stdout = _pi_line(
+        type="message_end",
+        message={"role": "assistant", "content": [], "stopReason": "stop"},
+    )
+    out = task_engines.parse_output("pi", stdout, 0)
+    assert out["ok"] is False
+    assert "无文本产出" in out["error"]
+
+
 # ---------------- 直出型引擎解析 ----------------
 
 

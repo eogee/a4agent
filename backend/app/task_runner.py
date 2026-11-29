@@ -144,7 +144,7 @@ def _execute(task_id: int) -> None:
             parsed, exit_code, timed_out = _run_http(task, path, timeout, mount_info)
         else:
             exit_code, timed_out = _run_cli(task, path, timeout, mount_info)
-            content = _read_tail(path)
+            content = _read_all(path)
             parsed = task_engines.parse_output(task.tool, content, exit_code)
 
         forced = _shutdown_reason.pop(task.id, None)
@@ -462,6 +462,17 @@ def _read_tail(path: Path) -> str:
         if size > OUTPUT_TAIL_BYTES:
             fh.seek(-OUTPUT_TAIL_BYTES, os.SEEK_END)
         return fh.read().decode("utf-8", "replace")
+
+
+def _read_all(path: Path) -> str:
+    """解析用全文读取。
+
+    pi 收尾的 agent_end 事件是一整行 JSON、内含全量会话（实测 400KB~600KB），
+    只读尾部会把所有 message_end 挤出窗口，成功任务被判「引擎无文本产出」。
+    """
+    if not path.exists():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _no_window_flags() -> int:

@@ -123,7 +123,7 @@ export function TaskDetailDialog({
               )}
               <div>
                 <p className="mb-1 font-medium">{t("产出")}</p>
-                <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap">
+                <pre className="max-h-72 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {detail.output || t("（无产出）")}
                 </pre>
                 {detail.output_truncated && (
@@ -190,7 +190,7 @@ function RunLogDialog({
           ) : error ? (
             <p className="text-sm text-destructive">{error}</p>
           ) : (
-            <pre className="font-mono text-xs whitespace-pre-wrap">{text || t("（无产出）")}</pre>
+            <pre className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{text || t("（无产出）")}</pre>
           )}
         </OverlayScrollbar>
         {truncated && <p className="text-xs text-warning">{t("日志过大，仅显示前 4MB。")}</p>}

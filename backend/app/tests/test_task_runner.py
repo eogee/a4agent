@@ -116,6 +116,35 @@ def test_success_path_writes_output_and_notifies(env, monkeypatch):
     db.close()
 
 
+def test_success_when_agent_end_exceeds_tail_window(env, monkeypatch):
+    """pi 收尾的 agent_end 是含全量会话的单行 JSON（实测 400~600KB）。
+
+    解析若只读尾 200KB，message_end 会被整行挤出窗口，成功任务误判失败。
+    """
+    code = (
+        "import sys,json;"
+        "sys.stdout.reconfigure(encoding='utf-8');"
+        "msg={'type':'message_end','message':{'role':'assistant',"
+        "'content':[{'type':'text','text':'任务完成'}],'stopReason':'stop'}};"
+        "print(json.dumps(msg,ensure_ascii=False));"
+        "end={'type':'agent_end','messages':[{'role':'system','content':'x'*300000}]};"
+        "print(json.dumps(end,ensure_ascii=False));"
+        "print(json.dumps({'type':'agent_settled'}))"
+    )
+    _fake_engine(monkeypatch, code)
+    db = env.maker()
+    task = _new_task(db)
+
+    task_runner._execute(task.id)
+
+    db.expire_all()
+    row = db.get(AgentTask, task.id)
+    assert row.status == task_runner.SUCCESS
+    assert row.exit_code == 0
+    assert row.error_summary == ""
+    db.close()
+
+
 def test_model_error_marks_task_failed(env, monkeypatch):
     _fake_engine(monkeypatch, _pi_jsonl("", stop="error"))
     db = env.maker()

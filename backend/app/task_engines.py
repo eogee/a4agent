@@ -1122,6 +1122,7 @@ def _parse_pi(stdout: str, exit_code: int) -> dict:
     """
     texts: list = []
     last: dict = {}
+    saw_event = False
     usage = {"input": 0, "output": 0, "totalTokens": 0, "cost": 0.0}
 
     for line in (stdout or "").splitlines():
@@ -1132,6 +1133,9 @@ def _parse_pi(stdout: str, exit_code: int) -> dict:
             event = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(event, dict):
+            continue
+        saw_event = True
         if event.get("type") != "message_end":
             continue
         message = event.get("message") or {}
@@ -1151,6 +1155,11 @@ def _parse_pi(stdout: str, exit_code: int) -> dict:
         last = message
 
     text = "\n\n".join(texts).strip()
+    raw = (stdout or "").strip()
+    if not saw_event and raw:
+        # 一条 JSON 事件都没有 = 引擎跑在文本模式（旧运行版本没带 --mode json），
+        # 此时 stdout 本身就是最终答复，不能因为「没有 message_end」判失败
+        text = raw
     stop = str(last.get("stopReason") or "")
     error = ""
     if stop in ("error", "aborted") and last:
