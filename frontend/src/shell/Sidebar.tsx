@@ -208,7 +208,7 @@ export function Sidebar({
               event.preventDefault();
               openExternal("https://eogee.com/activity/8");
             }}
-            className="mt-3 block overflow-hidden rounded-md border border-border px-3 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="mt-3 block overflow-hidden rounded-md border border-border mx-3 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             title={t("EOGEE · Qoder 大使邀请礼")}
           >
             <img
