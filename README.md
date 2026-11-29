@@ -424,70 +424,13 @@ uv run pytest backend/app/tests -q
 
 ```
 a4agent/
-├── desktop.py                # pywebview desktop entry (close-to-background persistence, reactivation on relaunch)
-├── build.py                  # packaging script (PyInstaller onedir + Inno Setup installer)
-├── installer.iss             # Inno Setup script (per-user install, no UAC, bundles node_runtime)
-├── dev_server.py             # dev-mode backend launcher (browser debugging)
-├── dev_server.bat            # Windows double-click wrapper for dev_server.py
-├── pyproject.toml            # dependencies; single source of the version number
-├── backend/app/              # FastAPI backend
-│   ├── main.py               # app entry, lifespan, router mounting
-│   ├── api/v1/               # REST route layer: configs / providers / switch / skills / mcp /
-│   │                         #   llama / tasks / loops / phone / devices / update /
-│   │                         #   feedback / removal / desktop / fs
-│   ├── models.py             # SQLAlchemy data models
-│   ├── schemas.py            # Pydantic request/response schemas
-│   ├── crud.py               # database CRUD
-│   ├── database.py           # database init and directory layout
-│   ├── config_manager.py     # profile & provider management
-│   ├── config_io.py          # shared config IO (per-tool backup, atomic writes)
-│   ├── openai_proxy.py       # Anthropic → OpenAI local translation proxy
-│   ├── responses_translator.py  # OpenAI Responses protocol translation
-│   ├── proxy_standalone.py   # standalone-process form of the translation proxy
-│   ├── crypto.py             # Windows DPAPI key encryption
-│   ├── skill_manager.py      # multi-tool skill discovery, aggregation, migration, recycle bin
-│   ├── mcp_manager.py        # multi-tool MCP discovery (TRAE read-only), installation, migration, snapshots
-│   ├── task_engines.py       # headless task engine adapters (seven tools: commands & output parsing)
-│   ├── task_precheck.py      # three-step pre-flight checks (engine / config / real connectivity)
-│   ├── task_runner.py        # task runner (thread pool, process trees, timeout)
-│   ├── task_skills.py        # per-task skill injection & cleanup (only its own entries)
-│   ├── task_notify.py        # task terminal-state broadcast (common source of toasts & phone pushes)
-│   ├── loop_schedule.py      # recurring-task schedules (parsing / next fire / description)
-│   ├── loop_scheduler.py     # recurring-task scheduler (20s scan, missed / catch_up)
-│   ├── opencode_client.py    # OpenCode service session client (the HTTP engine)
-│   ├── opencode_listen.py    # OpenCode service event listener (SSE: outcomes / permission approval)
-│   ├── workbuddy_listen.py   # WorkBuddy question-panel listener (session jsonl → desktop toast)
-│   ├── mail.py               # user-feedback email delivery
-│   ├── removal.py            # cleanup of managed entries (only self-written ones)
-│   ├── removal_backup.py     # permanent snapshots taken before cleanup
-│   ├── phone/                # notifications: config (topic / token / event switches) / ntfy (push client) /
-│   │                         #   notifier (unified three-line format + agent's last output)
-│   ├── hooks/                # session hooks: dispatch (event routing) / handlers (ask / permission /
-│   │                         #   completion) / register (mounting to each tool) / deskqueue (deferred toasts)
-│   │                         #   transcript (last output & topic extraction) / dsh / dsh_register (Cordis)
-│   ├── devices/              # CrossDevice: pool (UDP discovery) / pair_watcher (pairing system toast) /
-│   │                         #   node_proc (node guard & named multi-instance) / store (DPAPI credentials)
-│   ├── win_toast.py          # desktop notification facade (native WinRT toast first, legacy balloon fallback)
-│   ├── win_toast_native.py   # native WinRT toast (ctypes COM calls, zero third-party dependencies)
-│   ├── updater.py            # self-update (manifest verification, dual-source racing download)
-│   ├── llama/                # local model inference console: catalog (engine catalog) / gguf (model parsing) /
-│   │                         #   gpu (hardware detection) / downloader (engine download) / runtime & server
-│   │                         #   (service lifecycle) / presets (inference presets) / config / lan (LAN)
-│   └── tests/                # pytest suite (42 modules)
-├── frontend/                 # React SPA (Vite 6 + TypeScript + Tailwind CSS 4)
-│   ├── index.html            # SPA entry
-│   ├── package.json          # npm scripts: build = tsc --noEmit && vite build; test = vitest
-│   ├── src/shell/            # app shell: three-group sidebar, sticky page header, footer
-│   ├── src/features/         # per-domain pages: configs / providers / skills / mcp / llama /
-│   │                         #   tasks (+loops) / phone (notifications) / devices
-│   ├── src/components/       # shared UI primitives (shadcn-style, radix + tailwind)
-│   ├── src/i18n/             # zh/en dictionaries (dict*.json) + t()/fmt() runtime
-│   ├── src/lib/              # typed API client, directory picker, markdown, qrcode wrapper
-│   └── public/               # static assets: logo.png, qrcode.min.js, changelog.md
-├── docs/                     # migration reference table (the only tracked doc; design notes stay local)
-├── resources/                # logo and installer icons / dsh-hook (Cordis plugin deployed to ~/.dsh)
-├── assets/                   # README images: qoder-ambassador-banner-{zh,en}.png + screenshots/ (Chinese & English sets)
-└── tools/                    # end-to-end smoke test (e2e_task_smoke.py) and UI probe (probe_selects.py)
+├── desktop.py / build.py / installer.iss   # desktop entry, packaging and installer scripts
+├── dev_server.py / dev_server.bat          # browser debugging entry
+├── backend/app/                            # FastAPI backend: api/v1 routes + domain modules (configs / skills / MCP / tasks / notifications / devices / local models) + tests
+├── frontend/                               # React SPA (Vite + TypeScript + Tailwind CSS)
+├── assets/                                 # README banners and zh/en screenshots
+├── resources/ / tools/                     # icons and dsh plugin / end-to-end smoke tests
+└── docs/                                   # migration reference table and other docs
 ```
 
 Runtime data (database, config backups, llama config and engines) goes to `backend/database/` (development) or `%APPDATA%\a4agent\` (packaged).

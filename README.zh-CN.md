@@ -424,70 +424,13 @@ uv run pytest backend/app/tests -q
 
 ```
 a4agent/
-├── desktop.py                # pywebview 桌面入口（关窗后台常驻、二次启动唤回原窗口）
-├── build.py                  # 打包脚本（PyInstaller onedir + Inno Setup 安装包）
-├── installer.iss             # Inno Setup 安装脚本（每用户安装、免 UAC，内嵌 node_runtime）
-├── dev_server.py             # 开发态后端启动脚本（浏览器访问调试）
-├── dev_server.bat            # Windows 双击启动 dev_server.py 的批处理
-├── pyproject.toml            # 依赖清单与版本号单一来源
-├── backend/app/              # FastAPI 后端
-│   ├── main.py               # 应用入口、生命周期与路由挂载
-│   ├── api/v1/               # REST 路由层：configs / providers / switch / skills / mcp /
-│   │                         #   llama / tasks / loops / phone / devices / update /
-│   │                         #   feedback / removal / desktop / fs
-│   ├── models.py             # SQLAlchemy 数据模型
-│   ├── schemas.py            # Pydantic 请求/响应模式
-│   ├── crud.py               # 数据库增删改查
-│   ├── database.py           # 数据库初始化与目录布局
-│   ├── config_manager.py     # 配置方案与服务商管理
-│   ├── config_io.py          # 公共配置 IO（逐端备份、原子写入）
-│   ├── openai_proxy.py       # Anthropic → OpenAI 本地翻译代理
-│   ├── responses_translator.py  # OpenAI Responses 协议翻译
-│   ├── proxy_standalone.py   # 独立进程形态的翻译代理
-│   ├── crypto.py             # Windows DPAPI 密钥加密
-│   ├── skill_manager.py      # 多端技能发现、聚合、迁移与回收站
-│   ├── mcp_manager.py        # 多端 MCP 发现（TRAE 只读）、安装、迁移与快照
-│   ├── task_engines.py       # 无头任务引擎适配（七端命令与产出解析）
-│   ├── task_precheck.py      # 下发前三步预检（引擎 / 配置 / 真实连通）
-│   ├── task_runner.py        # 任务执行器（线程池、进程树、超时）
-│   ├── task_skills.py        # 任务级技能注入与回收（只动自建条目）
-│   ├── task_notify.py        # 任务终态事件广播（桌面横幅 / 手机推送的共同源头）
-│   ├── loop_schedule.py      # 循环任务触发计划（解析 / 下次触发时间 / 计划描述）
-│   ├── loop_scheduler.py     # 循环任务调度器（20 秒扫描、missed / catch_up）
-│   ├── opencode_client.py    # OpenCode 服务会话客户端（HTTP 引擎）
-│   ├── opencode_listen.py    # OpenCode 服务事件监听（SSE：终局提醒 / 权限批办）
-│   ├── workbuddy_listen.py   # WorkBuddy 提问面板监听（会话 jsonl → 桌面横幅）
-│   ├── mail.py               # 用户反馈邮件发送
-│   ├── removal.py            # 托管配置清理（只删自写条目）
-│   ├── removal_backup.py     # 清理前的永久快照
-│   ├── phone/                # 通知提醒：config（话题 / 令牌 / 事件开关）/ ntfy（推送客户端）/
-│   │                         #   notifier（三行制统一样式拼装 + Agent 最后输出）
-│   ├── hooks/                # 会话 hook：dispatch（事件路由）/ handlers（提问 / 审批 / 完成）/
-│   │                         #   register（挂载到各工具）/ deskqueue（桌面弹窗延迟代发）/
-│   │                         #   transcript（最后输出与话题抽取）/ dsh / dsh_register（Cordis 插件挂载）
-│   ├── devices/              # CrossDevice：pool（UDP 发现池）/ pair_watcher（配对系统 toast）/
-│   │                         #   node_proc（node 守护与具名多实例）/ store（凭据 DPAPI 存储）
-│   ├── win_toast.py          # 桌面通知横幅门面（原生 WinRT toast 优先，legacy 气泡降级）
-│   ├── win_toast_native.py   # WinRT 原生 toast（ctypes 直调 COM，零第三方依赖）
-│   ├── updater.py            # 应用自更新（清单验签、双源竞速下载）
-│   ├── llama/                # 本地模型推理控制台：catalog（引擎目录）/ gguf（模型解析）/
-│   │                         #   gpu（硬件检测）/ downloader（引擎下载）/ runtime 与 server
-│   │                         #   （服务运行）/ presets（推理预设）/ config / lan（局域网）
-│   └── tests/                # pytest 测试套件（42 个模块）
-├── frontend/                 # React 单页应用（Vite 6 + TypeScript + Tailwind CSS 4）
-│   ├── index.html            # 单页入口
-│   ├── package.json          # npm 脚本：build = tsc --noEmit && vite build；test = vitest
-│   ├── src/shell/            # 应用壳：左侧三组侧栏、sticky 页头、页脚
-│   ├── src/features/         # 按域页面：配置方案 / 供应商 / 技能 / MCP / 本地模型 /
-│   │                         #   任务下发（含循环）/ 通知提醒 / 设备互联
-│   ├── src/components/       # 公共 UI 原语（shadcn 风格，radix + tailwind）
-│   ├── src/i18n/             # 中英字典（dict*.json）与 t()/fmt() 运行时
-│   ├── src/lib/              # 类型化 API 客户端、目录选择器、Markdown、二维码封装
-│   └── public/               # 静态资源：logo.png、qrcode.min.js、changelog.md
-├── docs/                     # 迁移对照表（README 引用的唯一跟踪文档；其余设计/实施记录仅本地）
-├── resources/                # logo 与安装包图标 / dsh-hook（挂到 ~/.dsh 的 Cordis 插件源码）
-├── assets/                   # README 图片：qoder-ambassador-banner-{zh,en}.png 与 screenshots/ 功能截图（中英双语两套）
-└── tools/                    # 端到端烟测脚本（e2e_task_smoke.py）与 UI 探针（probe_selects.py）
+├── desktop.py / build.py / installer.iss   # 桌面入口、打包与安装脚本
+├── dev_server.py / dev_server.bat          # 浏览器调试入口
+├── backend/app/                            # FastAPI 后端：api/v1 路由 + 业务模块（配置 / 技能 / MCP / 任务 / 通知 / 设备 / 本地模型）+ tests
+├── frontend/                               # React 单页应用（Vite + TypeScript + Tailwind CSS）
+├── assets/                                 # README 中英横幅与功能截图
+├── resources/ / tools/                     # 图标与 dsh 插件 / 端到端烟测脚本
+└── docs/                                   # 迁移对照表等文档
 ```
 
 运行时数据（数据库、配置备份、llama 配置与引擎）写入 `backend/database/`（开发）或 `%APPDATA%\a4agent\`（打包后）。
