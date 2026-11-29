@@ -4,18 +4,39 @@ English | [简体中文](README.zh-CN.md)
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-**Multi-tool AI coding console + local LLM inference console**: unified skill and MCP management for Claude Code, Codex, DeepSeek Harness, Pi, Qoder, OpenCode and more; one-click provider switching for Claude Code and Codex; built-in llama.cpp local inference; and multi-tool headless task dispatch (scheduled and recurring tasks with skill injection), phone/desktop notifications, and multi-device connectivity for agents.
+## Promotion: EOGEE × Qoder Ambassador Gift
+
+<p align="center">
+  <a href="https://eogee.com/activity/8"><img src="assets/qoder-ambassador-banner-en.png" width="100%" alt="Qoder Ambassador Gift — 2-week free trial, 300 credits plus an extra 500 for new users"></a>
+</p>
+
+[Qoder](https://qoder.com) is an agentic workbench for AI coding. Register Qoder through EOGEE's ambassador invite link and new users can claim the "Ambassador Gift":
+
+- **2-week free trial**: enjoy Qoder Pro-tier benefits right after registration
+- **300 credits + an extra 500 credits**: claimed via the ambassador invite link (China site)
+- Benefits on the international site follow that site's activity page; the China and international sites use separate account systems
+- Valid until **March 31, 2027**, one claim per user
+
+**Entry**: the [activity page](https://eogee.com/activity/8) (pick the China or international entrance there), or go straight to the [China-site sign-up link](https://qoder.cn/activities?code=9FQBEV) / [international sign-up link](https://qoder.com/activities?code=XMPE9J).
+
+> Benefit interpretation and issuance are handled by Qoder officially.
+
+---
+
+## Overview
+
+**Anything For Agent, a multi-tool AI coding console**: unified skill and MCP management for Claude Code, Codex, DeepSeek Harness, Pi, Qoder, OpenCode and more; one-click provider switching for Claude Code and Codex; built-in llama.cpp local inference; and multi-tool headless task dispatch (scheduled and recurring tasks with skill injection), phone/desktop notifications, and device networking built for agents.
 
 | Capability | Description |
 |---|---|
 | **Skill Management** | Auto-discovery of global/project-level skills on all supported tools, aggregation badges, cross-tool migration, recycle-bin restore, one-click sync of a project's skills to every missing tool |
 | **MCP Management** | Auto-discovery and **one-click install** of MCP servers on all supported tools, cross-tool migration (validated by a transport capability matrix), snapshot recycle bin, automatic/custom **descriptions**; secrets are masked/encrypted throughout |
-| **API Switching** | One-click provider / model / API-key switching for the two CLI tools without a graphical UI (Claude Code, Codex), with automatic backup, atomic writes, and DPAPI-encrypted key storage; the other seven tools have their own provider UIs and are configured by the user in-app |
-| **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment, one-click profile creation for Claude Code / Codex |
-| **Task Dispatch** | Run any of the seven tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported. Uses the config you already set up in each app |
-| **Notifications** | Two independent channels — phone push (ntfy) and desktop toasts — in **one unified format** (topic name / notification type / app name, plain text without emoji); session hooks for **Claude Code / Codex / ZCode / Qoder / WorkBuddy / dsh** (OpenCode joins through its service event listener) let you answer the agent's questions and approve permissions from your phone |
-| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history — and the device capability can be installed as a skill for the AI agents in your workspaces |
-| **Interface language** | Switch the UI between Chinese and English from the `中 / EN` control in the top-right corner; the choice is persisted locally and defaults to your system language on first launch |
+| **API Switching** | One-click provider / model / API-key switching for Claude Code and Codex, with automatic backup, atomic writes, and DPAPI-encrypted key storage |
+| **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment |
+| **Task Dispatch** | Run any of the supported tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported |
+| **Notifications** | Two independent channels — phone push (ntfy) and desktop toasts — with remote answering of agent questions and permission approval from your phone |
+| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces |
+| **Interface language** | Switch the UI between Chinese and English from the `中 / EN` control at the bottom of the sidebar; the choice is persisted locally and defaults to your system language on first launch |
 
 ---
 
@@ -33,7 +54,7 @@ The installer is **per-user (no UAC)**: double-click and follow the wizard into 
 
 ### Running & the Interface
 
-After installation, start a4agent from the **Start menu** or the **desktop shortcut**. The main UI has eight tabs: **Profiles** (API switching, Claude Code & Codex only), **Providers**, **Skills**, **MCP**, **Local Models** (llama.cpp inference console), **Task Dispatch** (headless agent tasks), **Notifications** (phone push + desktop toasts), and **Devices** (cross-device control). Switch the UI language from the `中 / EN` control in the top-right corner.
+After installation, start a4agent from the **Start menu** or the **desktop shortcut**. The left sidebar holds eight sections: **Configurations** (API switching, Claude Code & Codex only), **Providers**, **Skills**, **MCP**, **Local Models** (llama.cpp inference console), **Tasks** (headless agent tasks), **Notifications** (phone push + desktop toasts), and **Device Networking** (cross-device control). Switch the UI language from the `中 / EN` control at the bottom of the sidebar.
 
 ### Data & Privacy
 
@@ -47,60 +68,28 @@ After installation, start a4agent from the **Start menu** or the **desktop short
 - **Antivirus flags the app**: PyInstaller-packed programs are occasionally false-flagged; add a trust/exclusion, or submit the sample to the vendor to appeal
 - **Upgrading**: just run the new `a4agent-setup-*.exe` over the old install — data and config (`%APPDATA%\a4agent\`) are preserved; the background translation proxy is stopped and old files cleaned before upgrading
 - **Uninstall**: uninstall from "Settings → Apps"; program files are removed while runtime data (database, config backups) stays in `%APPDATA%\a4agent\` — delete that directory manually for a thorough cleanup
-- **Task dispatch**: closing the main window is **not exiting** — a4agent moves to the background and finishes the tasks; starting the app again brings back the original window. To truly exit use the top-bar "Exit"
+- **Task dispatch**: closing the main window is **not exiting** — a4agent moves to the background and finishes the tasks; starting the app again brings back the original window. To truly exit use the "Exit" button at the bottom of the sidebar
 - **Feedback**: the in-app entry is recommended — see "Feedback" near the end of this document
-
-### Auto-Update
-
-After a new version is released to GitHub/Gitee, the app checks silently **at startup** or when you click "Check for updates" in the top bar. After you confirm, it downloads the installer with a progress bar; once the download passes verification, one more confirmation runs the installer to finish the upgrade. You can also "skip this version".
-
-Update sources & verification:
-
-- **Dual-source racing download**: the installer downloads from the GitHub and Gitee mirrors **at the same time, fastest wins** (both mirrors are bound to the same SHA256); a lead of more than 8MB declares victory and the progress bar always shows the leader. GitHub assets are often ~0.1 MB/s from China; racing lands you on Gitee's ~2 MB/s automatically
-- **Signed update manifest**: the release side signs `latest.json` (version, release notes, installer SHA256, etc.) with an Ed25519 private key, and the app verifies it with the built-in public key; any field anomaly or signature mismatch and the manifest is discarded — **no update prompt**. URLs are not part of the signature; what a URL serves is pinned by the signed SHA256
-- **Integrity check**: the installer's SHA256 is computed while downloading and must match the signed manifest before it lands on disk (`%APPDATA%\a4agent\updates\<version>\`); clicking "Update now" **re-verifies** the on-disk file before launching the installer
-- **Transport whitelist**: HTTPS only, and every redirect hop is checked against a host whitelist (`github.com` / `gitee.com` / the two `*.githubusercontent.com` object-storage domains / `*.gitee.com`)
-- **No downgrades**: a candidate version must be strictly higher than the running one; versions below the manifest's `min_version` are refused; pre-release versions are only offered when the running version is also a pre-release
-- **Size caps**: manifest 512KB, installer 300MB; downloads write only to the user data directory, never the system temp directory
-
-Update flow: a dialog shows the version number and release notes → confirm to download in the background (cancellable) → once verified, click "Update now": the app first stops the local translation proxy, exits automatically releasing the single-instance lock, then launches the Inno Setup wizard — config, database, and keys are fully preserved.
 
 ---
 
-## API Provider Switching (Profiles · Providers)
+## API Provider Switching (Configurations · Providers)
 
-a4agent provides one-click switching for **CLI tools without a graphical config UI**: currently **Claude Code** and **Codex**. The "Providers" page maintains providers (protocol, endpoint, API key); the "Profiles" page combines them with models into switchable profiles — one click to switch, with the active profile always visible in the top bar.
+a4agent provides one-click API provider switching for **Claude Code** and **Codex**: the "Providers" page maintains providers (protocol, endpoint, API key), and the "Configurations" page combines them with models into switchable profiles.
 
-Profiles page: one-click "Switch / Edit / Delete" on profile cards, the active profile visible in both the top bar and the card:
+Configurations page: one-click "Switch / Edit / Delete" on profile cards, the active profile visible both in the header and on the card:
 
-![Profiles page — profile cards and one-click switching for Claude Code / Codex](assets/screenshots/profiles-en.png)
+![Configurations page — profile cards and one-click switching for Claude Code / Codex](assets/screenshots/profiles-en.png)
 
 - **Claude Code**: direct Anthropic protocol, or through the built-in **local translation proxy** that translates requests in real time to OpenAI Chat Completions for OpenAI-compatible providers (the proxy listens on `127.0.0.1` only, authenticates with a random token, and survives after the app exits)
 - **Codex**: OpenAI Responses protocol written to `~/.codex/config.toml`; connects directly when the upstream natively supports Responses (e.g. DeepSeek), otherwise forwards through the local translation proxy
 - Before switching, the target config file is backed up automatically (rolling, last 5 kept) and written atomically; API keys are stored encrypted with Windows DPAPI and never echoed back by the API
 
-### Why Only These Two Are Managed
-
-The criterion is a single one: **does the target app ship a complete provider configuration UI?**
-
-| Tool | What the app itself can do | a4agent's approach |
-|---|---|---|
-| Claude Code | None, pure CLI | Managed (the only viable path) |
-| Codex CLI | None, pure CLI | Managed (the only viable path) |
-| dsh | Settings → Models: three API protocols + fetch model list | Configure in-app |
-| ZCode | Settings → Model providers: dual endpoint URLs + per-model capabilities | Configure in-app |
-| pi | Switch directly via `/model` | Configure in-app |
-| Qoder | 9 preset providers + custom endpoints + connectivity check | Configure in-app |
-
-For those apps, managing their config files externally is neither easier (a few clicks in-app is faster) nor safer: capability toggles, context windows, and enablement states visible in the UI are unknowable from outside, so an external writer can only fill conservative defaults. The criterion is "**the user can configure it themselves**", not "we can't read its config" — Qoder's model catalog may be encrypted so we can't write plaintext, but users configure it just fine in its own UI. A technical obstacle is not a product rationale.
-
-See the [migration reference table](docs/迁移对照表-三端API配置.md) (in Chinese) for field mappings and UI entry points per tool. Task dispatch covers all seven tools and **directly uses the config you already set up in each app** — a4agent no longer writes API configs for these apps; it only runs a real-connectivity pre-flight check before dispatching (see "Task Dispatch").
-
 ---
 
 ## Skill Management
 
-All nine targets use the same skill format (a `<skill-name>/SKILL.md` directory with `name` and `description` frontmatter), so a4agent can manage them as one kind of resource.
+The supported tools use the same skill format (a `<skill-name>/SKILL.md` directory with `name` and `description` frontmatter), so a4agent can manage them as one kind of resource.
 
 Skills page: skills from all supported tools aggregated into cards, tool badges showing presence and paths; "Project sources / Migration log / Recycle bin" live in the top-right corner, with a global/project view toggle:
 
@@ -116,7 +105,7 @@ Skills page: skills from all supported tools aggregated into cards, tool badges 
 ### Cross-Tool Migration & "One-Click Sync to Every Tool"
 
 - Any skill on any tool can be migrated to any target (global or any project). Migration is a **non-destructive copy**: the source is always kept.
-- Migration targets support **picking any project folder**: the target project needs no prior skills, and a missing `.{tool}/skills` directory is created automatically; both the desktop app and the browser build use the same built-in folder picker.
+- Migration targets support **picking any project folder**: the target project needs no prior skills, and a missing `.{tool}/skills` directory is created automatically; the desktop app and the browser build (common in test setups) share the same built-in folder picker.
 - If the target already has a skill with the same name (matching frontmatter `name` or directory name), the old version goes to the recycle bin instead of being silently overwritten.
 - **"One-click sync to every tool"**: fills in every missing tool for all skills in a project at once — first shows a plan list, then runs with a progress bar while the page is temporarily locked to prevent accidental edits.
 - Every migration writes a **migration log** (time, skill, source, target, result) for full traceability.
@@ -223,7 +212,7 @@ The "Local Models" tab wraps llama.cpp's `llama-server` into a one-click **OpenA
 
 ### Decision Model (System One)
 
-Besides the usual `/v1/chat/completions` and `/v1/models`, this engine build also exposes a **`/v1/systemone` decision-model endpoint** — the "Connect" card shows its full URL with ready-to-copy curl / OpenAI SDK examples. You can hand scheduling decisions like "which model to use, how to decompose a task" to the local engine while the main model stays in the cloud, forming a cloud-edge split.
+Besides the usual `/v1/chat/completions` and `/v1/models`, the engine also exposes a **`/v1/systemone` decision-model endpoint** — the "Connect" card shows its full URL with ready-to-copy curl / OpenAI SDK examples. You can hand scheduling decisions like "which model to use, how to decompose a task" to the local engine while the main model stays in the cloud, forming a cloud-edge split.
 
 ### First-Run Setup Wizard
 
@@ -240,7 +229,7 @@ Five steps: "Get engine → Detect hardware → Pick model directories → Pick 
   | CPU | Fallback when no usable GPU | 25 MB | none |
 
   **Offline install** (point to a directory containing `llama-server.exe`) or skip-for-now are also supported; a CUDA engine = main package + cudart runtime package, auto-merged after download
-- **One engine per backend, switchable in Settings**: engines install into `%LOCALAPPDATA%\Programs\a4agent-<backend>\engine`, so re-downloading one backend never overwrites an engine another backend is using. The backend actually running is detected from the DLLs present (`ggml-cuda` > `ggml-vulkan` > `ggml-cpu`) and shown in the title bar; the Local Models settings show an **Engine backend** comparison table (Auto / CUDA / Vulkan / CPU side by side with status, fit and action per column) — installed engines get a "Use" button, missing ones a download entry, and switching takes effect on the next service start
+- **One engine per backend, switchable in Settings**: engines install into `%LOCALAPPDATA%\Programs\a4agent-<backend>\engine`, so re-downloading one backend never overwrites an engine another backend is using. The backend actually running is detected from the DLLs present (`ggml-cuda` > `ggml-vulkan` > `ggml-cpu`) and shown in the page header; the Local Models settings show an **Engine backend** comparison table (Auto / CUDA / Vulkan / CPU side by side with status, fit and action per column) — installed engines get a "Use" button, missing ones a download entry, and switching takes effect on the next service start
 - If an older a4agent installation exists, its engine directory is **adopted** automatically — no re-download
 
 ### Model Library & Running the Service
@@ -253,17 +242,17 @@ Five steps: "Get engine → Detect hardware → Pick model directories → Pick 
 ### LAN Access & One-Click Connect
 
 - The "Connect" card shows the Base URL, Chat Completions URL, decision endpoint (System One), model name (the `model` field), and copy-ready **curl / OpenAI SDK** examples; once listening is switched to `0.0.0.0` in inference settings, the actual LAN address is shown
-- **"Create connect profile"** builds a configuration profile pointing at the local service in one click; tick which apps to write (Claude Code / Codex) in the dialog, switch on the "Profiles" page, and the app runs on your local model — seamlessly interchangeable with cloud APIs
+- **"Create connect profile"** builds a configuration profile pointing at the local service in one click; tick which apps to write in the dialog, switch on the "Configurations" page, and the app runs on your local model — seamlessly interchangeable with cloud APIs
 
 ---
 
-## Task Dispatch (Headless Agent Tasks)
+## Tasks (Headless Agent Tasks)
 
-Task Dispatch page: the dispatch form (task / engine / skills / timeout) and the task queue on one screen; uninstalled engines are greyed out with the reason, and recurring tasks are managed on the same page:
+Tasks page: the dispatch form (task / engine / skills / timeout) and the task queue on one screen; uninstalled engines are greyed out with the reason, and recurring tasks are managed on the same page:
 
-![Task Dispatch page — dispatch form, task queue and recurring tasks](assets/screenshots/tasks-en.png)
+![Tasks page — dispatch form, task queue and recurring tasks](assets/screenshots/tasks-en.png)
 
-The "Task Dispatch" tab productizes each tool's **headless mode**: write a one-line task description, pick an engine, and a4agent launches the CLI in the background, waits for it to finish, and archives the output while you do other things.
+The "Tasks" tab productizes each tool's **headless mode**: write a one-line task description, pick an engine, and a4agent launches the CLI in the background, waits for it to finish, and archives the output while you do other things.
 
 ### Supported Engines
 
@@ -305,7 +294,7 @@ A real call gives an honest answer no matter how you configured it: bad key, mis
 
 ### Recurring Tasks (Execution Plans)
 
-The "Task Dispatch" page also hosts **recurring tasks**: define a headless task as a repeatable execution plan, and the scheduler fires it on time.
+The "Tasks" page also hosts **recurring tasks**: define a headless task as a repeatable execution plan, and the scheduler fires it on time.
 
 - **Four schedule types** (all in local time): `once` (one-shot, YYYY-MM-DD HH:MM), `interval` (every N minutes, capped at one week — longer should be daily/weekly), `daily` (fixed time every day), `weekly` (chosen weekdays + time)
 - **Scheduling lives with the app**: the scheduler is a daemon thread inside the app process (20-second scan precision) and stops when the app exits. Triggers missed while the app was closed are recorded as `missed` by default; only with catch-up (catch_up) enabled is one catch-up run made
@@ -314,7 +303,7 @@ The "Task Dispatch" page also hosts **recurring tasks**: define a headless task 
 
 ### Per-Task Skill Injection
 
-None of the seven CLI tools has a "use this skill" command-line argument — skills are found by directory scanning (`~/.<tool>/skills` and `<workdir>/.<tool>/skills`). The dispatch form's **skill picker** injects the selected skills into the discovery path of the task's working directory so the agent actually uses them, and cleans them up when the task ends:
+None of the supported CLI tools has a "use this skill" command-line argument — skills are found by directory scanning (`~/.<tool>/skills` and `<workdir>/.<tool>/skills`). The dispatch form's **skill picker** injects the selected skills into the discovery path of the task's working directory so the agent actually uses them, and cleans them up when the task ends:
 
 - **Add-only**: other skills already in the global/project roots load as usual; injection only adds
 - **Yield on conflict**: if the target location already has a same-name directory, it is skipped — never overwritten, never recycled
@@ -336,7 +325,7 @@ None of the seven CLI tools has a "use this skill" command-line argument — ski
 - **Closing the main window = moving to the background**: tasks and recurring tasks keep running; starting a4agent again reactivates the original instance's window instead of spawning a new process
 - A **tray icon** stays resident: left-click brings the window back, the context menu exits directly. Shutdown collects the tray first, then the local inference engine and headless task child processes, so no orphans are left behind
 - If a second launch cannot take the single-instance lock, it no longer stops at a bare "already running" box: it first tries to wake the hidden window, then falls back to a clean restart, and only then tells you what to do in Task Manager
-- The real exit is the "**Exit**" button in the top bar, which tells you how many tasks are running and asks twice; on exit, running tasks are honestly marked "app exited" and their process trees terminated
+- The real exit is the "**Exit**" button at the bottom of the sidebar, which tells you how many tasks are running and asks twice; on exit, running tasks are honestly marked "app exited" and their process trees terminated
 - When a task reaches a final state: an in-page notice if the window is open; otherwise a **native system toast** (with sound; the source badge shows the a4agent logo and name; clicking it wakes the window) plus a flashing taskbar icon
 
 ---
@@ -358,23 +347,23 @@ Two independent channels keep you off the desk, in **one unified format** across
 
 ## Device Networking (CrossDevice Remote Control)
 
-Devices page: paired devices and LAN-discovered devices in separate sections, with remote command, screenshot, file and task-history entries on each card and the node runtime status always visible:
+Device Networking page: paired devices and LAN-discovered devices in separate sections, with remote command, screenshot, file and task-history entries on each card and the node runtime status always visible:
 
-![Devices page — paired devices and LAN discovery](assets/screenshots/devices-en.png)
+![Device Networking page — paired devices and LAN discovery](assets/screenshots/devices-en.png)
 
-- The "Devices" page manages [CrossDevice](https://github.com/eogee/CrossDevice) (MIT) as the controlled-device runtime: a4agent launches and supervises the local node as an independent subprocess (auto-restart on exit, a circuit breaker after 5 consecutive fast crashes, automatic certificate generation when missing), and supports **named multi-instance** — every instance in the settings list is launched and guarded independently
+- The "Device Networking" page manages [CrossDevice](https://github.com/eogee/CrossDevice) (MIT) as the controlled-device runtime: a4agent launches and supervises the local node as an independent subprocess (auto-restart on exit, a circuit breaker after 5 consecutive fast crashes, automatic certificate generation when missing), and supports **named multi-instance** — every instance in the settings list is launched and guarded independently
 - With a4agent installed on both machines, devices in the same LAN appear automatically under "Discovered Devices" via UDP broadcast (roughly a 10-second heartbeat, 30 seconds without frames marks a device offline); the broadcast only makes devices visible and **never grants trust by itself**
-- **One-confirmation pairing**: click "Pair" on the controller → the controlled side's a4agent pops a confirmation window (showing the source IP) → once confirmed, a one-time 6-digit pairing code is displayed on screen (5-minute validity) → enter the code on the controller → the connection is established; remote commands, screenshots, file transfer and task history then work without manual setup. **A system toast announces incoming pairing requests** on the controlled side, so the Devices page doesn't need to be open to catch the moment
+- **One-confirmation pairing**: click "Pair" on the controller → the controlled side's a4agent pops a confirmation window (showing the source IP) → once confirmed, a one-time 6-digit pairing code is displayed on screen (5-minute validity) → enter the code on the controller → the connection is established; remote commands, screenshots, file transfer and task history then work without manual setup. **A system toast announces incoming pairing requests** on the controlled side, so the Device Networking page doesn't need to be open to catch the moment
 - If the controlled side clicks "Reject", no connection is made; exceeding the guess limit (5 by default) voids the pairing session; every success, failure and rejection is recorded in the controlled side's audit log
-- Credentials of paired devices (tokens and certificate fingerprints) are stored locally encrypted with Windows DPAPI and are never returned in plain text through the API or files; a certificate fingerprint change is rejected, and the fingerprint can be reset from the Devices page to reconnect
-- The node runtime files (node.py / gen_cert.ps1 / an embedded python interpreter) ship with the a4agent installer into the install directory `node_runtime/` — zero dependencies on a fresh machine; you can also point the Devices page at a custom path (in development, the CrossDevice repo works directly)
+- Credentials of paired devices (tokens and certificate fingerprints) are stored locally encrypted with Windows DPAPI and are never returned in plain text through the API or files; a certificate fingerprint change is rejected, and the fingerprint can be reset from the Device Networking page to reconnect
+- The node runtime files (node.py / gen_cert.ps1 / an embedded python interpreter) ship with the a4agent installer into the install directory `node_runtime/` — zero dependencies on a fresh machine; you can also point the Device Networking page at a custom path (in development, the CrossDevice repo works directly)
 
-### Devices page: upload whitelist and staging folder
+### Device Networking page: upload whitelist and staging folder
 
 - **Write-direction operations** (upload / write / delete / mkdir / move) on paired devices are constrained by the controlled device's **workspace whitelist** (reads are unrestricted): with an empty whitelist by default, only the **node default staging folder** is writable (`tmp` under the controlled node's data directory, e.g. `%APPDATA%\a4agent\node\tmp`); everything else is rejected with 403 `SANDBOX_DENIED`. Explicitly configured roots and the staging folder coexist (up to 16 user roots; the staging folder does not count against the limit).
 - The staging folder is "automation friendly": created automatically at node startup and always writable — upload scripts / temporary artifacts there first, then run them via exec.
-- The whitelist is **controlled-device local configuration**: neither the Devices page nor the API offers remote modification — to widen it, the device owner edits the `"workspace"` key in the controlled device's `node.json` (e.g. `"workspace": ["D:\\Shared"]`) and restarts node, or passes `--workspace` at startup.
-- Allowed roots are discoverable: the `SANDBOX_DENIED` error message lists the current allowed roots (plus a machine-readable `allowed_roots` field); the Devices page / `GET /api/v1/devices/{name}/workspaces` also returns the allowed roots and the exact staging path at any time (node v0.5.1+, read-only).
+- The whitelist is **controlled-device local configuration**: neither the Device Networking page nor the API offers remote modification — to widen it, the device owner edits the `"workspace"` key in the controlled device's `node.json` (e.g. `"workspace": ["D:\\Shared"]`) and restarts node, or passes `--workspace` at startup.
+- Allowed roots are discoverable: the `SANDBOX_DENIED` error message lists the current allowed roots (plus a machine-readable `allowed_roots` field); the Device Networking page / `GET /api/v1/devices/{name}/workspaces` also returns the allowed roots and the exact staging path at any time (node v0.5.1+, read-only).
 
 ### exec command quoting semantics (node v0.5.1+)
 
@@ -387,7 +376,7 @@ Devices page: paired devices and LAN-discovered devices in separate sections, wi
 
 - The **Install control skill** button in the "Paired devices" section installs the CrossDevice control skill into agent skill folders, with three scopes: **global skill folders** (all supported tools), **project folder** (registered project roots), or a **custom folder**; existing same-name skills are never overwritten and are reported honestly
 - Once installed, AI agents in your workspaces (Claude Code / Codex / ZCode etc.) discover the device capability via SKILL.md: each session starts with `GET /api/v1/devices/overview` to fetch a live view of paired devices, then calls remote command / screenshot / upload / download / task-history endpoints by device name (the backend listens on 127.0.0.1 only; its port is recorded in `%APPDATA%\a4agent\desktop.json`)
-- Honest boundaries: agents can **only operate paired devices** (pairing confirmation is a manual action by the device owner on the Devices page — agents cannot initiate new pairings); device credentials stay encrypted inside a4agent and never appear in any API response; agent-initiated operations are audited on the controlled device just like any other
+- Honest boundaries: agents can **only operate paired devices** (pairing confirmation is a manual action by the device owner on the Device Networking page — agents cannot initiate new pairings); device credentials stay encrypted inside a4agent and never appear in any API response; agent-initiated operations are audited on the controlled device just like any other
 
 ---
 
@@ -497,7 +486,7 @@ a4agent/
 │   └── public/               # static assets: logo.png, qrcode.min.js, changelog.md
 ├── docs/                     # migration reference table (the only tracked doc; design notes stay local)
 ├── resources/                # logo and installer icons / dsh-hook (Cordis plugin deployed to ~/.dsh)
-├── assets/screenshots/       # README feature screenshots (Chinese & English sets)
+├── assets/                   # README images: qoder-ambassador-banner-{zh,en}.png + screenshots/ (Chinese & English sets)
 └── tools/                    # end-to-end smoke test (e2e_task_smoke.py) and UI probe (probe_selects.py)
 ```
 
@@ -526,6 +515,7 @@ Search for an existing duplicate issue before submitting.
 ## Contact
 
 - **Website**: <https://eogee.com>
+- **Email**: eogee@qq.com
 - **Usage docs**: <https://eogee.com/article/83> (in Chinese)
 - **QQ**: 3886370035 | **WeChat**: eogee2022
 - **Feedback**: the in-app "Feedback" button in the footer is recommended (screenshots supported) — it goes straight to the developer's mailbox eogee@qq.com; you can also file an issue following the Feedback section above
