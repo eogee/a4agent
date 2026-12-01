@@ -149,7 +149,7 @@ export function OverlayScrollbar({
         ref={scrollRef}
         onScroll={onScroll}
         className={cn(
-          "scrollbar-none h-full w-full",
+          "scrollbar-none h-full w-full [max-height:inherit]",
           orientation === "vertical" && "overflow-y-auto overflow-x-hidden",
           orientation === "horizontal" && "overflow-x-auto overflow-y-hidden",
           orientation === "both" && "overflow-auto",
