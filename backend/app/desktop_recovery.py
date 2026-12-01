@@ -160,6 +160,7 @@ def kill_process(pid: int) -> bool:
     result = subprocess.run(
         ["taskkill", "/F", "/T", "/PID", str(pid)],
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return result.returncode == 0
 
@@ -234,6 +235,7 @@ def recover_or_restart() -> bool:
         probe = subprocess.run(
             ["tasklist", "/FI", f"IMAGENAME eq {exe_name}"],
             capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         listed = probe.stdout.decode(errors="replace").splitlines()
         has_residual = any(exe_name.lower() in line.lower() for line in listed)
@@ -244,6 +246,7 @@ def recover_or_restart() -> bool:
                 ["taskkill", "/F", "/T", "/IM", exe_name,
                  "/FI", f"PID ne {os.getpid()}"],
                 capture_output=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             time.sleep(0.5)  # 等互斥体随进程释放
         clear_instance()

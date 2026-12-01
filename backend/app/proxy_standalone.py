@@ -17,6 +17,8 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL = 3.0
+# 打包版 console=False，未带此标志的控制台子进程会新开窗口闪现
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _active_openai_config():
@@ -78,6 +80,7 @@ def _port_owner_pid(port):
             capture_output=True,
             text=True,
             timeout=10,
+            creationflags=_NO_WINDOW,
         ).stdout.strip()
         return int(out) if out.isdigit() else None
     except Exception as e:
@@ -143,6 +146,7 @@ def _kill_owner(port) -> None:
                 ["taskkill", "/PID", str(pid), "/F"],
                 capture_output=True,
                 timeout=10,
+                creationflags=_NO_WINDOW,
             )
         except Exception as e:
             logger.warning("结束端口 %s 占用进程失败：%s", port, e)
@@ -339,6 +343,7 @@ def stop_proxy() -> dict:
                 ["taskkill", "/PID", pid, "/F"],
                 capture_output=True,
                 timeout=10,
+                creationflags=_NO_WINDOW,
             )
         except Exception as e:
             logger.warning("结束代理进程 %s 失败：%s", pid, e)

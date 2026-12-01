@@ -8,6 +8,9 @@ logger = logging.getLogger(__name__)
 
 IMAGE_NAMES = ("node.exe", "claude.exe", "claude")
 
+# 打包版 console=False，未带此标志的控制台子进程会新开窗口闪现
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 # 使用 PowerShell CIM 查询：wmic 已被弃用，且其表格输出列顺序不稳定、长命令行会折行，
 # 按固定列序解析并不可靠。CIM 输出每行一个纯数字 PID，解析简单稳定。
 _CIM_QUERY = (
@@ -24,6 +27,7 @@ def _find_claude_pids() -> list:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _CIM_QUERY],
             capture_output=True, text=True, timeout=15,
+            creationflags=_NO_WINDOW,
         ).stdout
     except Exception as e:
         logger.warning("探测 Claude Code 进程失败：%s", e)
@@ -47,7 +51,8 @@ def restart_claude() -> dict:
     for pid in pids:
         try:
             subprocess.run(["taskkill", "/PID", pid, "/F"],
-                           capture_output=True, timeout=10)
+                           capture_output=True, timeout=10,
+                           creationflags=_NO_WINDOW)
             killed += 1
         except Exception as e:
             logger.warning("结束 Claude Code 进程 %s 失败：%s", pid, e)
