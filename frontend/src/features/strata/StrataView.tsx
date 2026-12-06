@@ -15,6 +15,7 @@ import {
 import { StrataConnectCard } from "./StrataConnectCard";
 import { StrataLogPanel } from "./StrataLogPanel";
 import { StrataSettings } from "./StrataSettings";
+import { StrataPrepareCard } from "./StrataPrepareCard";
 import { StrataStatusCard } from "./StrataStatusCard";
 import { StrataUpdateCard } from "./StrataUpdateCard";
 import type {
@@ -288,6 +289,8 @@ export function StrataView() {
               onValidate={validateRunConfig}
             />
           )}
+
+          <StrataPrepareCard onAdopted={() => void refreshAux()} />
 
           <StrataConnectCard status={status} />
 

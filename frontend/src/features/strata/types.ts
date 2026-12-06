@@ -92,9 +92,27 @@ export interface StrataUpdateConfig {
   latest: StrataUpdateCheck["latest"];
 }
 
+export interface StrataManagedConfig {
+  model_dir: string;
+  ple_gguf: string;
+  mmproj: string;
+  model_name: string;
+  max_context: number;
+  kv: string;
+  spec: number;
+  prefill: number;
+  mtp: boolean;
+  vram_reserve_mib: number;
+  parallel: number;
+  expert_cache: string;
+  vision: boolean;
+}
+
 export interface StrataConfig {
   port: number;
   host: string;
+  mode: "managed" | "file";
+  managed: StrataManagedConfig;
   run_config_path: string;
   component_root: string;
   update: StrataUpdateConfig;
@@ -106,7 +124,9 @@ export interface StrataConfig {
 export interface StrataConfigSavePayload {
   port: number;
   host: string;
-  run_config_path: string;
+  mode: "managed" | "file";
+  managed?: Partial<StrataManagedConfig>;
+  run_config_path?: string;
   run: { auto_restart_on_crash: boolean };
 }
 
@@ -133,4 +153,18 @@ export interface StrataAdoptResult {
   ok: boolean;
   model_name: string;
   missing: string[];
+}
+
+export interface StrataPrepareProgress {
+  running: boolean;
+  done: boolean;
+  error: string;
+  stage: string;
+  stage_index: number;
+  stages: string[];
+  detail: string;
+  started_at: string;
+  finished_at: string;
+  run_config_path: string;
+  log_path: string;
 }

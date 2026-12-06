@@ -76,6 +76,10 @@ def validate_run_config(path: str) -> dict:
     except (OSError, ValueError) as e:
         return {"ok": False, "missing": [f"run_config 无法读取：{e}"],
                 "model_name": ""}
+    return validate_doc(data)
+
+
+def validate_doc(data: dict) -> dict:
     args = [str(a) for a in data.get("args") or []]
     missing = []
     for flag, kind in _ARTIFACT_KEYS:
@@ -99,12 +103,87 @@ def validate_run_config(path: str) -> dict:
             "model_name": str(data.get("model_name") or "")}
 
 
+def managed_run_doc(cfg) -> dict:
+    """由托管参数生成 serve 运行配置文档（exe/log 在有效配置阶段填充）。"""
+    m = cfg.managed or {}
+    model_dir = Path(str(m.get("model_dir") or ""))
+    trunk = model_dir / "trunk40.gguf"
+    pack = model_dir / "pack-trunk40"
+    profile = model_dir / "expert-profile-40x256.bin"
+    args = [
+        "--pack", str(pack), "--native", str(trunk),
+        "--native-dense-gguf", str(trunk),
+        "--ple-gguf", str(m.get("ple_gguf") or ""),
+        "--expert-profile", str(profile),
+        "--expert-cache", str(m.get("expert_cache") or "auto"),
+        "--prefill", str(int(m.get("prefill") or 4096)),
+        "--max-context", str(int(m.get("max_context") or 409600)),
+        "--kv", str(m.get("kv") or "int8"),
+        "--spec", str(int(m.get("spec") or 2)),
+        "--vram-reserve-mib", str(int(m.get("vram_reserve_mib") or 512)),
+    ]
+    mtp_dir = model_dir / "mtp-rt"
+    if m.get("mtp") and (mtp_dir / "dense.bin").is_file():
+        args += ["--mtp", str(mtp_dir)]
+    doc = {
+        "exe": "", "args": args, "cwd": str(model_dir),
+        "tokenizer": str(pack / "tokenizer"),
+        "model_name": str(m.get("model_name") or "qwen4-35b-a3b-q4km"),
+        "arch": "qwen4exp", "log": "", "gpu": 0,
+        "layer_split": "auto", "parallel": int(m.get("parallel") or 1),
+        "env": {"STRATA_NO_ARENA_THP": "1"},
+    }
+    mmproj = str(m.get("mmproj") or "")
+    if m.get("vision") and mmproj:
+        doc["vision"] = {
+            "exe": "strata-vision.exe", "mmproj": mmproj,
+            "model": str(trunk), "gpu": True, "max_tokens": 300,
+            "threads": max(4, os.cpu_count() or 8),
+        }
+    return doc
+
+
+def validate_managed(cfg) -> dict:
+    m = cfg.managed or {}
+    if not str(m.get("model_dir") or "").strip():
+        return {"ok": False, "missing": ["缺少模型目录"], "model_name": ""}
+    if not str(m.get("ple_gguf") or "").strip():
+        return {"ok": False, "missing": ["缺少主模型 GGUF（PLE 源）"],
+                "model_name": str(m.get("model_name") or "")}
+    return validate_doc(managed_run_doc(cfg))
+
+
+def build_effective_from_doc(data: dict, engine_dir: Path,
+                             log_path: Path) -> Path:
+    doc = json.loads(json.dumps(data))
+    engine_exe = Path(engine_dir) / "strata.exe"
+    if not engine_exe.is_file():
+        raise IOError(f"引擎目录缺少 strata.exe：{engine_dir}")
+    doc["exe"] = str(engine_exe)
+    vision = doc.get("vision")
+    if isinstance(vision, dict):
+        bundled = Path(engine_dir) / "strata-vision.exe"
+        exe = str(vision.get("exe") or "")
+        if bundled.is_file() and (not exe or not Path(exe).is_file()):
+            vision["exe"] = str(bundled)
+    doc["log"] = str(log_path)
+    out = Path(get_data_dir()) / "strata_run_effective.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(doc, ensure_ascii=False, indent=2),
+                   encoding="utf-8")
+    return out
+
+
 def run_config_summary(path: str) -> dict:
     """运行配置关键参数摘要（只读展示；键与前端标签映射一致）。"""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
+    return run_config_summary_doc(data)
+
+
+def run_config_summary_doc(data: dict) -> dict:
     args = [str(a) for a in data.get("args") or []]
     summary = {}
     pairs = (("--max-context", "max_context"), ("--prefill", "prefill"),
@@ -128,22 +207,7 @@ def build_effective_config(run_config_path: str, control_dir: Path,
     """生成受控有效配置：exe 指向当前引擎，vision.exe 指向引擎包自带版本（存在时），
     日志移入数据目录。原 run_config 不修改。"""
     data = json.loads(Path(run_config_path).read_text(encoding="utf-8-sig"))
-    engine_exe = Path(engine_dir) / "strata.exe"
-    if not engine_exe.is_file():
-        raise IOError(f"引擎目录缺少 strata.exe：{engine_dir}")
-    data["exe"] = str(engine_exe)
-    vision = data.get("vision")
-    if isinstance(vision, dict):
-        bundled_vision = Path(engine_dir) / "strata-vision.exe"
-        exe = str(vision.get("exe") or "")
-        if bundled_vision.is_file() and (not exe or not Path(exe).is_file()):
-            vision["exe"] = str(bundled_vision)
-    data["log"] = str(log_path)
-    out = Path(get_data_dir()) / "strata_run_effective.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                   encoding="utf-8")
-    return out
+    return build_effective_from_doc(data, engine_dir, log_path)
 
 
 class StrataRuntime:
@@ -238,15 +302,26 @@ class StrataRuntime:
             if not _port_free(self.cfg.host, int(self.cfg.port)):
                 self._fail(f"端口 {self.cfg.port} 已被占用")
                 return {"ok": False, "error": self._last_error}
-            run_cfg = self.cfg.run_config_path.strip()
-            check = validate_run_config(run_cfg)
+            if self.cfg.mode == "managed":
+                check = validate_managed(self.cfg)
+            elif self.cfg.run_config_path.strip():
+                check = validate_run_config(self.cfg.run_config_path.strip())
+            else:
+                check = {"ok": False, "missing": ["未设置运行配置"],
+                         "model_name": ""}
             if not check["ok"]:
                 self._fail("模型制品缺失：" + "；".join(check["missing"]))
                 return {"ok": False, "error": self._last_error}
             try:
-                effective = build_effective_config(
-                    run_cfg, self.control_dir(), self.engine_dir(),
-                    self._log_path())
+                if self.cfg.mode == "managed":
+                    effective = build_effective_from_doc(
+                        managed_run_doc(self.cfg), self.engine_dir(),
+                        self._log_path())
+                else:
+                    effective = build_effective_config(
+                        self.cfg.run_config_path.strip(),
+                        self.control_dir(), self.engine_dir(),
+                        self._log_path())
             except Exception as e:  # noqa: BLE001 - 配置生成失败一律可读报错
                 self._fail(f"生成有效配置失败：{e}")
                 return {"ok": False, "error": self._last_error}
@@ -347,10 +422,12 @@ class StrataRuntime:
                 h = _health(self.cfg.host, int(self.cfg.port), timeout=0.8)
                 if h is not None:
                     self._health = h
-        if self.cfg.run_config_path:
+        if self.cfg.mode == "managed":
+            check = validate_managed(self.cfg)
+        elif self.cfg.run_config_path:
             check = validate_run_config(self.cfg.run_config_path)
         else:
-            check = {"ok": False, "missing": ["未设置 run_config"], "model_name": ""}
+            check = {"ok": False, "missing": ["未设置运行配置"], "model_name": ""}
         latest = self.cfg.update.latest or {}
         update_available = False
         try:
@@ -370,8 +447,12 @@ class StrataRuntime:
             "port": self.cfg.port,
             "host": self.cfg.host,
             "run_config_path": self.cfg.run_config_path,
-            "run_config_summary": run_config_summary(self.cfg.run_config_path)
-            if self.cfg.run_config_path else None,
+            "mode": self.cfg.mode,
+            "run_config_summary": (
+                run_config_summary_doc(managed_run_doc(self.cfg))
+                if self.cfg.mode == "managed"
+                else run_config_summary(self.cfg.run_config_path)
+                if self.cfg.run_config_path else None),
             "model_name": check.get("model_name") or "",
             "health": self._health,
             "last_exit_code": self._last_exit_code,
@@ -400,12 +481,18 @@ class StrataRuntime:
         return self.logs.after(last_id)
 
     def settings_payload(self) -> dict:
+        managed = {k: self.cfg.managed.get(k) for k in config.DEFAULT_MANAGED}
         return {
             "port": self.cfg.port,
             "host": self.cfg.host,
+            "mode": self.cfg.mode,
+            "managed": managed,
             "run_config_path": self.cfg.run_config_path,
-            "run_config_summary": run_config_summary(self.cfg.run_config_path)
-            if self.cfg.run_config_path else None,
+            "run_config_summary": (
+                run_config_summary_doc(managed_run_doc(self.cfg))
+                if self.cfg.mode == "managed"
+                else run_config_summary(self.cfg.run_config_path)
+                if self.cfg.run_config_path else None),
             "component_root": self.cfg.component_root,
             "update": {
                 "feed_url": self.cfg.update.feed_url,
@@ -434,6 +521,39 @@ class StrataRuntime:
             self.cfg.host = data["host"]
         if data.get("run_config_path") is not None:
             self.cfg.run_config_path = str(data["run_config_path"])
+        if data.get("mode") in ("managed", "file"):
+            self.cfg.mode = data["mode"]
+        managed = data.get("managed")
+        if isinstance(managed, dict):
+            m = dict(self.cfg.managed)
+            for key in ("model_dir", "ple_gguf", "mmproj", "model_name",
+                        "expert_cache"):
+                if key in managed and managed[key] is not None:
+                    m[key] = str(managed[key]).strip()
+            if "kv" in managed and managed["kv"] is not None:
+                if managed["kv"] not in ("fp16", "int8"):
+                    return {"ok": False, "error": "KV 精度仅支持 fp16 / int8"}
+                m["kv"] = managed["kv"]
+            for key, lo, hi, label in (
+                    ("max_context", 4096, 1048576, "上下文上限"),
+                    ("spec", 0, 8, "投机解码步数"),
+                    ("prefill", 256, 32768, "预填充长度"),
+                    ("vram_reserve_mib", 0, 4096, "显存预留"),
+                    ("parallel", 1, 8, "并行请求数")):
+                if key in managed and managed[key] is not None:
+                    try:
+                        value = int(managed[key])
+                    except (TypeError, ValueError):
+                        return {"ok": False,
+                                "error": f"{label}必须是整数"}
+                    if not lo <= value <= hi:
+                        return {"ok": False,
+                                "error": f"{label}需在 {lo}–{hi} 之间"}
+                    m[key] = value
+            for key in ("mtp", "vision"):
+                if key in managed and managed[key] is not None:
+                    m[key] = bool(managed[key])
+            self.cfg.managed = m
         if data.get("component_root") is not None:
             self.cfg.component_root = str(data["component_root"])
         run = data.get("run") or {}
@@ -443,13 +563,59 @@ class StrataRuntime:
         return {"ok": True}
 
     def adopt_model(self, path: str) -> dict:
-        check = validate_run_config(path)
+        try:
+            data = json.loads(
+                Path(path).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"运行配置无法读取：{e}",
+                    "missing": []}
+        check = validate_doc(data)
         if not check["ok"]:
             return {"ok": False, "error": "模型制品缺失",
                     "missing": check["missing"]}
+        self._import_run_doc(data)
         self.cfg.run_config_path = str(Path(path).resolve())
         config.save_config(self.cfg)
         return {"ok": True, "model_name": check["model_name"], "missing": []}
+
+    def _import_run_doc(self, data: dict) -> None:
+        """把外部运行配置导入托管参数（llama 式设置展示与编辑）。"""
+        args = [str(a) for a in data.get("args") or []]
+        m = dict(self.cfg.managed)
+        pack = _arg_value(args, "--pack")
+        if pack:
+            m["model_dir"] = str(Path(pack).parent)
+        ple = _arg_value(args, "--ple-gguf")
+        if ple:
+            m["ple_gguf"] = ple
+        vision = data.get("vision") or {}
+        if isinstance(vision, dict) and vision.get("mmproj"):
+            m["mmproj"] = str(vision["mmproj"])
+            m["vision"] = True
+        else:
+            m["vision"] = False
+        for flag, key, cast in (
+                ("--max-context", "max_context", int),
+                ("--kv", "kv", str), ("--spec", "spec", int),
+                ("--prefill", "prefill", int),
+                ("--vram-reserve-mib", "vram_reserve_mib", int),
+                ("--expert-cache", "expert_cache", str)):
+            value = _arg_value(args, flag)
+            if value:
+                try:
+                    m[key] = cast(value)
+                except (TypeError, ValueError):
+                    pass
+        m["mtp"] = "--mtp" in args
+        if data.get("parallel") is not None:
+            try:
+                m["parallel"] = int(data["parallel"])
+            except (TypeError, ValueError):
+                pass
+        if data.get("model_name"):
+            m["model_name"] = str(data["model_name"])
+        self.cfg.mode = "managed"
+        self.cfg.managed = m
 
     def components_payload(self) -> dict:
         st = self.store()

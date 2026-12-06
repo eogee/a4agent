@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from ...strata import runtime as rt
 from ...strata import update as upd
+from ...strata import prepare as prep
 
 router = APIRouter(prefix="/strata")
 
@@ -69,6 +70,26 @@ def model_adopt(body: dict):
             "missing": result.get("missing", []),
         })
     return result
+
+
+# ───────────────────────── 模型预处理 ─────────────────────────
+
+@router.post("/model/prepare")
+def model_prepare(body: dict):
+    result = prep.job().start(body)
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "无法开始预处理"))
+    return result
+
+
+@router.get("/model/prepare/progress")
+def model_prepare_progress():
+    return prep.job().progress()
+
+
+@router.post("/model/prepare/cancel")
+def model_prepare_cancel():
+    return prep.job().cancel()
 
 
 # ───────────────────────── 组件与更新 ─────────────────────────

@@ -5,6 +5,7 @@ from backend.app.strata import config, runtime
 
 
 def _write_run_config(root: Path, with_vision: bool = True) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
     pack = root / "pack"
     pack.mkdir()
     native = root / "trunk.gguf"
@@ -82,3 +83,79 @@ def test_build_effective_config(monkeypatch, tmp_path):
     # 原 run_config 不被修改
     original = json.loads(Path(run_cfg).read_text(encoding="utf-8"))
     assert original["exe"].endswith("missing-exe.exe")
+
+
+def _prepared_dir(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "trunk40.gguf").write_bytes(b"x")
+    pack = root / "pack-trunk40"
+    (pack / "tokenizer").mkdir(parents=True)
+    (root / "expert-profile-40x256.bin").write_bytes(b"x")
+    (root / "ple.gguf").write_bytes(b"x")
+    mtp = root / "mtp-rt"
+    mtp.mkdir()
+    (mtp / "dense.bin").write_bytes(b"x")
+    (root / "mmproj.gguf").write_bytes(b"x")
+    return root
+
+
+def test_legacy_config_migrates_to_file_mode(monkeypatch, tmp_path):
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path))
+    payload = {"port": 8080, "run_config_path": "X:/old.json"}
+    (tmp_path / "strata_config.json").write_text(
+        json.dumps(payload), encoding="utf-8")
+    got = config.load_config()
+    assert got.mode == "file"
+    assert got.run_config_path == "X:/old.json"
+
+
+def test_managed_doc_and_validate(monkeypatch, tmp_path):
+    model_dir = _prepared_dir(tmp_path / "models")
+    rt = runtime.StrataRuntime()
+    rt.cfg.mode = "managed"
+    rt.cfg.managed = {
+        **config.DEFAULT_MANAGED,
+        "model_dir": str(model_dir),
+        "ple_gguf": str(model_dir / "ple.gguf"),
+        "mmproj": str(model_dir / "mmproj.gguf"),
+    }
+    doc = runtime.managed_run_doc(rt.cfg)
+    assert "--mtp" in doc["args"]
+    assert doc["vision"]["mmproj"].endswith("mmproj.gguf")
+    check = runtime.validate_managed(rt.cfg)
+    assert check["ok"], check
+    (model_dir / "ple.gguf").unlink()
+    assert not runtime.validate_managed(rt.cfg)["ok"]
+
+
+def test_adopt_imports_managed_fields(monkeypatch, tmp_path):
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+    run_cfg = _write_run_config(tmp_path / "run")
+    rt = runtime.StrataRuntime()
+    result = rt.adopt_model(str(run_cfg))
+    assert result["ok"], result
+    assert rt.cfg.mode == "managed"
+    assert rt.cfg.managed["model_dir"] == str((tmp_path / "run").resolve())
+    assert rt.cfg.managed["max_context"] == 32768 or rt.cfg.managed["max_context"]
+    assert rt.cfg.managed["vision"] is True
+    saved = config.load_config()
+    assert saved.mode == "managed"
+    assert saved.managed["model_dir"] == rt.cfg.managed["model_dir"]
+
+
+def test_save_settings_managed_coercion(monkeypatch, tmp_path):
+    monkeypatch.setenv("A4AGENT_DATA_DIR", str(tmp_path / "data"))
+    rt = runtime.StrataRuntime()
+    result = rt.save_settings({
+        "mode": "managed",
+        "managed": {"max_context": 262144, "kv": "fp16", "spec": 3,
+                    "parallel": 2, "mtp": False},
+    })
+    assert result["ok"], result
+    assert rt.cfg.managed["max_context"] == 262144
+    assert rt.cfg.managed["kv"] == "fp16"
+    assert rt.cfg.managed["mtp"] is False
+    bad = rt.save_settings({"managed": {"kv": "q4"}})
+    assert not bad["ok"]
+    bad2 = rt.save_settings({"managed": {"parallel": 99}})
+    assert not bad2["ok"]

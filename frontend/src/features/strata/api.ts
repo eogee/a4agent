@@ -6,6 +6,7 @@ import type {
   StrataConfigSavePayload,
   StrataConflict,
   StrataLogLine,
+  StrataPrepareProgress,
   StrataProgress,
   StrataStatus,
   StrataUpdateCheck,
@@ -37,4 +38,15 @@ export const strataApi = {
   updateProgress: () => apiGet<StrataProgress>(`${BASE}/update/progress`),
   rollback: () => apiSend<StrataAction>(`${BASE}/update/rollback`, "POST"),
   conflict: () => apiGet<StrataConflict>(`${BASE}/conflict`),
+  prepareStart: (payload: {
+    source_gguf: string;
+    out_dir: string;
+    mtp_gguf?: string;
+    mmproj?: string;
+    model_name?: string;
+  }) => apiSend<StrataAction>(`${BASE}/model/prepare`, "POST", payload),
+  prepareProgress: () =>
+    apiGet<StrataPrepareProgress>(`${BASE}/model/prepare/progress`),
+  prepareCancel: () =>
+    apiSend<StrataPrepareProgress>(`${BASE}/model/prepare/cancel`, "POST"),
 };

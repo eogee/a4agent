@@ -35,10 +35,30 @@ class RunSettings:
     auto_restart_on_crash: bool = False
 
 
+DEFAULT_MANAGED: dict = {
+    "model_dir": "",
+    "ple_gguf": "",
+    "mmproj": "",
+    "model_name": "qwen4-35b-a3b-q4km",
+    "max_context": 409600,
+    "kv": "int8",
+    "spec": 2,
+    "prefill": 4096,
+    "mtp": True,
+    "vram_reserve_mib": 512,
+    "parallel": 1,
+    "expert_cache": "auto",
+    "vision": True,
+}
+
+
 @dataclass
 class StrataConfig:
     port: int = 8080
     host: str = "127.0.0.1"
+    # managed = 托管参数（默认，llama 式可编辑设置）；file = 高级：直接选运行配置文件
+    mode: str = "managed"
+    managed: dict = field(default_factory=lambda: dict(DEFAULT_MANAGED))
     run_config_path: str = ""
     control_dir: str = ""
     engine_dir: str = ""
@@ -75,6 +95,12 @@ def load_config() -> StrataConfig:
                 "prev_control_dir", "prev_engine_dir", "component_root"):
         if key in data and data[key] is not None:
             setattr(cfg, key, data[key])
+    if "mode" in data and data["mode"] in ("managed", "file"):
+        cfg.mode = data["mode"]
+    elif data.get("run_config_path"):
+        cfg.mode = "file"  # 旧配置（只有 run_config_path）保持原行为
+    if isinstance(data.get("managed"), dict):
+        cfg.managed = {**DEFAULT_MANAGED, **data["managed"]}
     upd = data.get("update") or {}
     for key in ("feed_url", "last_check_at", "last_sequence", "latest"):
         if key in upd and upd[key] is not None:
