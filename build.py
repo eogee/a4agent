@@ -47,6 +47,22 @@ DEFAULT_VERSION = "0.1.0"
 # node_runtime/（此处暂存并由安装器内嵌）→ 开发态 CrossDevice 兄弟仓。
 DEFAULT_NODE_SOURCE = ROOT.parent / "CrossDevice"
 
+# 被控端 airhand 的 release 构建（第四阶段）：默认取本机实验副本的产物，
+# A4AGENT_HOST_EXE 可覆盖。源码锚点与补丁见
+# docs/airhand-a4agent-experiment.patch；安装后被 a4agent 以用户权限拉起
+# （便携模式，不装服务/驱动/启动项）。
+DEFAULT_HOST_SOURCE = (
+    ROOT.parent / "airhand-a4agent" / "client" / "src-tauri" / "target"
+    / "release" / "airhand.exe"
+)
+
+# WebView2 Evergreen Bootstrapper（第四阶段）：a4agent 安装包内嵌，宿主机缺
+# WebView2 运行时用它静默补装。下载地址是微软的固定跳转链接；已暂存且大小
+# 合理时不重复下载，A4AGENT_WEBVIEW2_EXE 可指定现成文件。
+WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+WEBVIEW2_NAME = "MicrosoftEdgeWebview2Setup.exe"
+WEBVIEW2_MIN_SIZE = 1024 * 1024
+
 # 暂存清单（源仓相对路径 → node_runtime/ 内文件名）：与 installer.iss 的
 # [Files] node_runtime 三件一一对应；node.py/gen_cert.ps1 原名平铺（node_proc
 # 的证书工具候选为 node.py 同目录 gen_cert.ps1），LICENSE 随包满足 MIT 要求。
@@ -248,8 +264,11 @@ def _build_frontend() -> None:
     except subprocess.CalledProcessError:
         print(
             "警告：npm ci 失败（多为安全软件占用原生模块 EPERM）；"
-            "改用现有 node_modules 继续构建，如需干净依赖请关闭占用后重试"
+            "先 npm install 修复被清残的 node_modules，再继续构建"
         )
+        # npm ci 会先删光 node_modules 再装，失败时留下残目录（tsc/vite 都缺）；
+        # 这里补一次 install 让后续 build 可用，避免一次瞬态占用中断整个发布链
+        subprocess.run([npm, "install"], cwd=str(frontend), check=True)
     cmd = [npm, "run", "build"]
     print("执行命令：", " ".join(cmd))
     subprocess.run(cmd, cwd=str(frontend), check=True)
@@ -368,8 +387,139 @@ def _stage_python_embed() -> Path | None:
     return stage
 
 
+def _stage_sidecar() -> Path | None:
+    """把跨网远控 sidecar 可执行文件暂存到 build/airhand_sidecar/。
+
+    源码锚点与构建命令见 backend/app/airhand_sidecar/README.md；产物不入库。
+    源候选：环境变量 A4AGENT_SIDECAR_EXE → 仓内 release 构建 → build 下已暂存。
+    缺席时警告跳过，安装包退化为无跨网远控（设备页如实显示不可用）。
+    """
+    import os as _os
+
+    candidates = []
+    env = _os.environ.get("A4AGENT_SIDECAR_EXE")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(ROOT / "backend" / "app" / "airhand_sidecar" / "target"
+                      / "release" / "airhand-sidecar.exe")
+    stage = ROOT / "build" / "airhand_sidecar"
+    # 已暂存副本兜底：README 的构建用外部 CARGO_TARGET_DIR（docs/tmp-verify），
+    # 仓内 target 可能为空；此时沿用上一次暂存产物而不是静默降级为无 sidecar 包
+    candidates.append(stage / "airhand-sidecar.exe")
+    src = next((c for c in candidates if c.is_file()), None)
+    if src is None:
+        print("警告：未找到 airhand-sidecar.exe，跳过暂存——"
+              "本次安装包不含跨网远控 sidecar（可用 A4AGENT_SIDECAR_EXE 指定）")
+        return None
+    stage.mkdir(parents=True, exist_ok=True)
+    dst = stage / "airhand-sidecar.exe"
+    if src.resolve() != dst.resolve():
+        shutil.copy2(src, dst)
+        print(f"已暂存 sidecar：{stage}（源：{src}）")
+    else:
+        print(f"已暂存 sidecar（沿用）：{stage}")
+    return stage
+
+
+def _stage_host() -> Path | None:
+    """把被控端 airhand.exe（release 构建）暂存到 build/airhand_host/。
+
+    装到 {app}\airhand_host\ 时改名为 airhand-host.exe，由 a4agent 后端以用户
+    权限拉起（AIRHAND_PORTABLE=1 + AIRHAND_DATA_DIR，见补丁 docs/
+    airhand-a4agent-experiment.patch），不装服务/驱动/启动项。
+    源候选：环境变量 A4AGENT_HOST_EXE → 实验副本的 release 产物。
+    缺席时警告跳过，安装包退化为不含内置被控端。
+    """
+    candidates: list[Path] = []
+    env = os.environ.get("A4AGENT_HOST_EXE")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(DEFAULT_HOST_SOURCE)
+    src = next((c for c in candidates if c.is_file()), None)
+    if src is None:
+        print("警告：未找到 airhand.exe（被控端 release 构建），跳过暂存——"
+              "本次安装包不含内置被控端（可用 A4AGENT_HOST_EXE 指定）")
+        return None
+    stage = ROOT / "build" / "airhand_host"
+    stage.mkdir(parents=True, exist_ok=True)
+    host = stage / "airhand-host.exe"
+    shutil.copy2(src, host)
+    print(f"已暂存被控端：{host}（源：{src}）")
+    return stage
+
+
+def _webview2_signature_ok(path: Path) -> bool:
+    """用 PowerShell 读 Authenticode 签名，Status 必须是 Valid。
+
+    注意 SignatureStatus 的枚举值是数字（Valid = 0），PowerShell 里直接把
+    枚举转字符串，不能拿它当布尔值判断。
+    """
+    literal = str(path).replace("'", "''")
+    script = (
+        f"$s = Get-AuthenticodeSignature -LiteralPath '{literal}'; "
+        "[string]$s.Status"
+    )
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"警告：调用 PowerShell 校验 WebView2 安装器签名失败（{e}）")
+        return False
+    status = (r.stdout or "").strip()
+    if status != "Valid":
+        print(f"警告：WebView2 安装器签名校验未通过（Status={status or '未知'}）")
+        return False
+    return True
+
+
+def _stage_webview2() -> Path | None:
+    """下载/暂存 WebView2 Evergreen Bootstrapper 到 build/webview2/。
+
+    源候选：环境变量 A4AGENT_WEBVIEW2_EXE → 已暂存（大于 1 MB 视为完整）→
+    从微软固定链接下载。下载后用 Get-AuthenticodeSignature 校验签名，
+    不通过/下载失败都只警告并返回 None，不中断打包——installer.iss 用
+    #if FileExists 兜底跳过，安装包退化为不带 WebView2 安装器。
+    """
+    stage = ROOT / "build" / "webview2"
+    stage.mkdir(parents=True, exist_ok=True)
+    target = stage / WEBVIEW2_NAME
+    env = os.environ.get("A4AGENT_WEBVIEW2_EXE")
+    if env:
+        src = Path(env)
+        if src.is_file():
+            shutil.copy2(src, target)
+            print(f"已暂存 WebView2 安装器：{target}（源：{src}）")
+        else:
+            print(f"警告：A4AGENT_WEBVIEW2_EXE 指向的文件不存在（{src}），改用下载")
+    if not (target.is_file() and target.stat().st_size > WEBVIEW2_MIN_SIZE):
+        print(f"下载 WebView2 Evergreen Bootstrapper：{WEBVIEW2_URL}")
+        try:
+            from urllib.request import Request, urlopen
+
+            req = Request(WEBVIEW2_URL, headers={"User-Agent": "a4agent-build"})
+            with urlopen(req, timeout=120) as resp:
+                target.write_bytes(resp.read())
+        except OSError as e:
+            print(f"警告：WebView2 安装器下载失败（{e}），"
+                  "本次安装包不内嵌 WebView2 安装器")
+            return None
+        if target.stat().st_size <= WEBVIEW2_MIN_SIZE:
+            print("警告：WebView2 安装器下载产物过小（疑似错误页），"
+                  "本次安装包不内嵌 WebView2 安装器")
+            return None
+    if not _webview2_signature_ok(target):
+        return None
+    print(f"已暂存 WebView2 安装器：{target}")
+    return stage
+
+
 def _run_installer(version: str, iscc: Path, node_runtime_dir: Path | None,
-                   python_embed_dir: Path | None = None) -> None:
+                   python_embed_dir: Path | None = None,
+                   sidecar_dir: Path | None = None,
+                   host_dir: Path | None = None,
+                   webview2_dir: Path | None = None) -> None:
     print(f"\n编译 Inno Setup 安装包（版本 {version}）...")
     cmd = [str(iscc), "installer.iss", f"/DMyAppVersion={version}"]
     # node 三件与内嵌解释器同落 build\node_runtime\（python 在其 python/ 子目录），
@@ -381,6 +531,15 @@ def _run_installer(version: str, iscc: Path, node_runtime_dir: Path | None,
         # 传相对 a4agent 仓根的路径（ISCC 以该目录为 cwd 编译）
         rel = Path(os.path.relpath(runtime_dir, ROOT))
         cmd.append(f"/DNodeRuntimeDir={rel}")
+    if sidecar_dir is not None:
+        rel = Path(os.path.relpath(sidecar_dir, ROOT))
+        cmd.append(f"/DSidecarDir={rel}")
+    if host_dir is not None:
+        rel = Path(os.path.relpath(host_dir, ROOT))
+        cmd.append(f"/DHostDir={rel}")
+    if webview2_dir is not None:
+        rel = Path(os.path.relpath(webview2_dir, ROOT))
+        cmd.append(f"/DWebView2Dir={rel}")
     subprocess.run(cmd, cwd=str(ROOT), check=True)
     print(f"\n安装包完成：dist/a4agent-setup-{version}.exe")
 
@@ -404,6 +563,9 @@ def main() -> None:
     if args.installer:
         node_runtime_dir = _stage_node_runtime(args.node_source)
         python_embed_dir = _stage_python_embed()
+        sidecar_dir = _stage_sidecar()
+        host_dir = _stage_host()
+        webview2_dir = _stage_webview2()
         iscc = _find_iscc(args.iscc)
         if iscc is None:
             print(
@@ -412,7 +574,8 @@ def main() -> None:
                 "\n或使用 --iscc 指定路径。"
             )
             sys.exit(1)
-        _run_installer(version, iscc, node_runtime_dir, python_embed_dir)
+        _run_installer(version, iscc, node_runtime_dir, python_embed_dir, sidecar_dir,
+                       host_dir, webview2_dir)
 
 
 if __name__ == "__main__":

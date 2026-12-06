@@ -19,6 +19,18 @@
 #ifndef NodeRuntimeDir
   #define NodeRuntimeDir "build\node_runtime"
 #endif
+; 跨网远控 sidecar（build.py 暂存产物）；未暂存时下方 #if 自动跳过
+#ifndef SidecarDir
+  #define SidecarDir "build\airhand_sidecar"
+#endif
+; 跨网被控端（Airhand host，build.py 暂存产物）；未暂存时跳过
+#ifndef HostDir
+  #define HostDir "build\airhand_host"
+#endif
+; WebView2 官方 Evergreen Bootstrapper（build.py 下载/暂存）；未暂存时跳过自动安装
+#ifndef WebView2Dir
+  #define WebView2Dir "build\webview2"
+#endif
 
 #define MyAppName "a4agent"
 #define MyAppExeName "a4agent.exe"
@@ -56,6 +68,8 @@ Name: "chinesesimplified"; MessagesFile: "resources\inno\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："
+; 未装 WebView2 的机器上勾选（默认勾选）；用户取消勾选即跳过，安装完成后给出手动下载指引
+Name: "webview2"; Description: "安装 Microsoft Edge WebView2 运行时（桌面窗口依赖）"; GroupDescription: "附加任务："; Flags: checkedonce; Check: WebView2Missing
 
 [Files]
 Source: "dist\a4agent\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -75,6 +89,20 @@ Source: "{#NodeRuntimeDir}\LICENSE"; DestDir: "{app}\node_runtime"; Flags: ignor
 #if DirExists(NodeRuntimeDir + "\python")
 Source: "{#NodeRuntimeDir}\python\*"; DestDir: "{app}\node_runtime\python"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
+; 跨网远控 sidecar（契约 DD-5：独立可执行文件随安装包分发，不装系统服务/驱动）。
+; 由 backend.app.devices.remote 启动守护并随后端退出回收；未暂存时跳过。
+#if FileExists(SidecarDir + "\airhand-sidecar.exe")
+Source: "{#SidecarDir}\airhand-sidecar.exe"; DestDir: "{app}\airhand_sidecar"; Flags: ignoreversion
+#endif
+; 跨网被控端（Airhand host，用户权限、无系统服务/驱动/启动项）。
+; 运行期配置/身份/码在 %APPDATA%\a4agent\airhand_host（AIRHAND_DATA_DIR 注入），不在安装目录。
+#if FileExists(HostDir + "\airhand-host.exe")
+Source: "{#HostDir}\airhand-host.exe"; DestDir: "{app}\airhand_host"; Flags: ignoreversion
+#endif
+; WebView2 Evergreen Bootstrapper：解到临时目录，安装阶段按需静默运行，结束后删除。
+#if FileExists(WebView2Dir + "\MicrosoftEdgeWebview2Setup.exe")
+Source: "{#WebView2Dir}\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}\a4agent"; Flags: deleteafterinstall
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -91,6 +119,10 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--proxy-stop"; Flags: runhidden
 ; 卸载后移除 node 运行时目录（随 [Files] 已被 Inno 移除，此处兜底清理运行期残留，
 ; 如空目录或第三方工具在运行时目录内产生的临时文件）
 Type: filesandordirs; Name: "{app}\node_runtime"
+; 卸载后移除跨网远控 sidecar 目录（运行期身份/TOFU 记忆在用户数据目录，不在安装目录）
+Type: filesandordirs; Name: "{app}\airhand_sidecar"
+; 跨网被控端：运行期数据在 %APPDATA%\a4agent\airhand_host，安装目录只含 exe，兜底清理
+Type: filesandordirs; Name: "{app}\airhand_host"
 ; 卸载后移除 {app} 空目录（unins000.exe 自删除时序可能导致目录移除被跳过）
 Type: dirifempty; Name: "{app}"
 
@@ -134,6 +166,61 @@ begin
   Exec(ExpandConstant('{cmd}'),
        '/C schtasks /delete /tn ' + NodeTaskName + ' /f >NUL 2>&1',
        '', SW_HIDE, ewWaitUntilTerminated, Rc);
+end;
+
+// 终止随 a4agent 分发的跨网被控端。airhand-host.exe 是重命名后的副本，
+// 这里只按这个名字匹配——绝不按 airhand.exe 匹配，避免误杀用户自己安装的 Airhand。
+procedure KillHostProcesses();
+var
+  Rc: Integer;
+begin
+  Exec(ExpandConstant('{cmd}'),
+       '/C taskkill /IM airhand-host.exe /T /F >NUL 2>&1',
+       '', SW_HIDE, ewWaitUntilTerminated, Rc);
+end;
+
+// ---- WebView2 运行时检测/静默安装（官方 Evergreen Bootstrapper） ----
+// 检测口径（Microsoft Learn《Distribute your app and the WebView2 Runtime》）：
+// per-machine 在 HKLM\SOFTWARE\WOW6432Node\...\EdgeUpdate\Clients\{F3017226-...}\pv，
+// per-user 在 HKCU\Software\...\EdgeUpdate\Clients\{F3017226-...}\pv；版本非空且非 0.0.0.0 才算已装。
+const
+  WebView2KeyMachine64 = 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2KeyMachine32 = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2KeyUser = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2DownloadUrl = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
+
+function WebView2Installed(): Boolean;
+var
+  Value: String;
+  Ok: Boolean;
+begin
+  Ok := RegQueryStringValue(HKLM, WebView2KeyMachine64, 'pv', Value);
+  if not Ok then
+    Ok := RegQueryStringValue(HKLM, WebView2KeyMachine32, 'pv', Value);
+  if not Ok then
+    Ok := RegQueryStringValue(HKCU, WebView2KeyUser, 'pv', Value);
+  Result := Ok and (Trim(Value) <> '') and (CompareText(Trim(Value), '0.0.0.0') <> 0);
+end;
+
+// [Tasks] 的 Check 入口：已装的机器上不显示这个任务
+function WebView2Missing(): Boolean;
+begin
+  Result := not WebView2Installed();
+end;
+
+function TryInstallWebView2(): Boolean;
+var
+  Rc: Integer;
+  Setup: String;
+begin
+  Setup := ExpandConstant('{tmp}\a4agent\MicrosoftEdgeWebview2Setup.exe');
+  if not FileExists(Setup) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Exec(Setup, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+  Result := WebView2Installed();
 end;
 
 var
@@ -224,6 +311,31 @@ begin
   Result := False;  // 用户选择不关闭 → 中止
 end;
 
+// 安装阶段收尾：WebView2 缺失时（默认勾选的任务未取消）静默安装；
+// 失败/跳过都给出可执行的下载指引（静默安装无法弹窗，交给安装日志记录）。
+procedure EnsureWebView2();
+begin
+  if WebView2Installed() then
+  begin
+    Log('WebView2: runtime already installed, skipping');
+    Exit;
+  end;
+  Log('WebView2: runtime missing');
+  if WizardIsTaskSelected('webview2') then
+  begin
+    if TryInstallWebView2() then
+      Log('WebView2: silent install succeeded')
+    else if not IsSilentInstall() then
+      MsgBox('Microsoft Edge WebView2 运行时自动安装未成功。' #13#10 #13#10
+             '请到以下地址下载安装后重新启动 a4agent：' #13#10 + WebView2DownloadUrl,
+             mbInformation, MB_OK);
+  end
+  else if not IsSilentInstall() then
+    MsgBox('未安装 Microsoft Edge WebView2 运行时，a4agent 的桌面窗口将无法启动。' #13#10 #13#10
+           '请到以下地址下载安装（或用安装程序重新安装并勾选对应任务）：' #13#10 + WebView2DownloadUrl,
+           mbInformation, MB_OK);
+end;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
@@ -245,6 +357,14 @@ begin
     else
       Result := False;
   end;
+  // 无论主程序是否在跑，先把跨网被控端停掉：否则升级覆盖 airhand-host.exe 会撞文件锁
+  if Result then
+    KillHostProcesses();
+  // 主程序被杀后，a4agent 管理的 node（node_runtime\python.exe 跑 node.py）会成孤儿并占住
+  // 目标目录里的 python 文件；静默升级时 RestartManager 关不掉它会让安装直接中止。
+  // 这里沿用卸载路径的同款命令行特征清理，只动 a4agent 形态的 node。
+  if Result then
+    KillNodeProcesses();
 end;
 
 function InitializeUninstall(): Boolean;
@@ -280,6 +400,7 @@ begin
   // 安装目录 node_runtime/ 由 [Files] 反向删除与 [UninstallDelete] 兜底移除。
   KillNodeProcesses();
   DeleteNodeTask();
+  KillHostProcesses();
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -326,5 +447,7 @@ begin
     if not FileExists(ExpandConstant('{userappdata}\a4agent\device_runtime.json')) then
       SaveStringToFile(ExpandConstant('{userappdata}\a4agent\device_runtime.json'),
         '{"auto_start": true}', False);
+    // WebView2 检测/静默安装（文件已在 [Files] 解到 {tmp}\a4agent）
+    EnsureWebView2();
   end;
 end;

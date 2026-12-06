@@ -21,10 +21,15 @@ import {
   PairDialog,
   RuntimeSettingsDialog,
 } from "./DeviceRuntimeDialogs";
+import { HostCard } from "./HostCard";
+import { ConnectRemoteDialog } from "./remote/ConnectRemoteDialog";
+import { RemoteDesktopDialog } from "./remote/RemoteDesktopDialog";
+import type { RemoteConnectResult } from "./remote/apiTypes";
 import type {
   DeviceEntry,
   DeviceList,
   DeviceStatusList,
+  HostStatusView,
   PoolSnapshot,
   RuntimeConfig,
   RuntimeStatus,
@@ -82,8 +87,17 @@ export function DevicesPage() {
   const [stopInstance, setStopInstance] = useState<string | null>(null);
   const [removeInstance, setRemoveInstance] = useState<string | null>(null);
   const [forgetTarget, setForgetTarget] = useState<string | null>(null);
+  const [remoteTarget, setRemoteTarget] = useState<DeviceEntry | null>(null);
+  const [remoteSession, setRemoteSession] = useState<{ device: DeviceEntry; result: RemoteConnectResult } | null>(null);
+  const [host, setHost] = useState<HostStatusView | null>(null);
+  const [hostBusy, setHostBusy] = useState(false);
+  const [hostCmd, setHostCmd] = useState<"reset" | "forget" | null>(null);
+  const [hostCmdBusy, setHostCmdBusy] = useState(false);
 
   const refreshAll = useCallback(() => {
+    apiGet<HostStatusView>("/devices/host")
+      .then(setHost)
+      .catch(() => {});
     apiGet<RuntimeStatus>("/devices/runtime")
       .then(setRuntime)
       .catch(() => {});
@@ -123,6 +137,42 @@ export function DevicesPage() {
       refreshAll();
     } catch (error) {
       toast(errorMessage(error, fmt));
+    }
+  };
+
+  const toggleHost = async (on: boolean) => {
+    setHostBusy(true);
+    try {
+      const data = await apiSend<HostStatusView>(
+        on ? "/devices/host/start" : "/devices/host/stop",
+        "POST",
+      );
+      setHost(data);
+      toast(on ? t("被控端已启动") : t("被控端已停止"));
+    } catch (error) {
+      toast(errorMessage(error, fmt));
+      refreshAll();
+    } finally {
+      setHostBusy(false);
+    }
+  };
+
+  const runHostCmd = async () => {
+    if (!hostCmd) return;
+    setHostCmdBusy(true);
+    try {
+      const data = await apiSend<{ ok: boolean; codes: HostStatusView["codes"] }>(
+        hostCmd === "reset" ? "/devices/host/pairing/reset" : "/devices/host/pairing/forget",
+        "POST",
+      );
+      setHost((prev) => (prev ? { ...prev, codes: data.codes } : prev));
+      toast(hostCmd === "reset" ? t("已更换配对码") : t("已忘记已配对设备"));
+      setHostCmd(null);
+      refreshAll();
+    } catch (error) {
+      toast(errorMessage(error, fmt));
+    } finally {
+      setHostCmdBusy(false);
     }
   };
 
@@ -323,6 +373,14 @@ export function DevicesPage() {
         )}
       </section>
 
+      <HostCard
+        status={host}
+        busy={hostBusy}
+        onToggle={(on) => void toggleHost(on)}
+        onPairingReset={() => setHostCmd("reset")}
+        onPairingForget={() => setHostCmd("forget")}
+      />
+
       <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">{t("已配对设备")}</h2>
@@ -393,6 +451,14 @@ export function DevicesPage() {
                     </div>
                   ) : null}
                   <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setRemoteTarget(device)}
+                    >
+                      {t("远程桌面")}
+                    </Button>
                     {(
                       [
                         ["exec", t("命令")],
@@ -590,6 +656,43 @@ export function DevicesPage() {
         }}
       />
 
+      {remoteTarget ? (
+        <ConnectRemoteDialog
+          open
+          device={remoteTarget}
+          onClose={() => setRemoteTarget(null)}
+          onConnected={(result) => {
+            const device = remoteTarget;
+            setRemoteTarget(null);
+            if (device) setRemoteSession({ device, result });
+          }}
+        />
+      ) : null}
+      {remoteSession ? (
+        <RemoteDesktopDialog
+          open
+          device={remoteSession.device}
+          session={remoteSession.result}
+          onClose={() => setRemoteSession(null)}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={hostCmd !== null}
+        onOpenChange={(open) => {
+          if (!open) setHostCmd(null);
+        }}
+        title={hostCmd === "reset" ? t("更换配对码？") : t("忘记所有已配对设备？")}
+        description={
+          hostCmd === "reset"
+            ? t("之前发出的配对码将立即失效；已配对的设备不受影响。")
+            : t("已配对的控制端将被清除，下次连接需要重新输入配对码。")
+        }
+        confirmText={hostCmd === "reset" ? t("更换配对码") : t("忘记已配对设备")}
+        destructive={hostCmd === "forget"}
+        busy={hostCmdBusy}
+        onConfirm={() => void runHostCmd()}
+      />
       <ConfirmDialog
         open={stopRuntimeOpen}
         onOpenChange={setStopRuntimeOpen}

@@ -23,8 +23,24 @@ logger = logging.getLogger(__name__)
 FILE_NAME = "devices.json"
 
 # 条目字段（对齐契约 §9.2 控制端注册表口径，mac/ips 等一期未用字段不设）
+# airhand：跨网远控的可选绑定（契约 V0.1 DD-4）；缺省为空表示未绑定，LAN 条目不受影响
 _ENTRY_KEYS = ("name", "device_id", "ip", "port", "identity", "token_enc",
-               "cert_fingerprint", "hostname", "added_at", "last_seen", "info")
+               "cert_fingerprint", "hostname", "added_at", "last_seen", "info",
+               "airhand")
+
+
+def _sanitize_airhand(raw) -> dict:
+    """airhand 绑定字段：只保留契约 DD-4 的三项，其余丢弃；hostKey 必须是 64 位十六进制。"""
+    if not isinstance(raw, dict):
+        return {}
+    host_key = str(raw.get("hostKey") or "").strip().lower()
+    if len(host_key) != 64 or any(c not in "0123456789abcdef" for c in host_key):
+        return {}
+    return {
+        "hostKey": host_key,
+        "boundAt": float(raw.get("boundAt") or 0),
+        "relayServer": str(raw.get("relayServer") or ""),
+    }
 
 
 def _sanitize(entry: dict) -> dict:
@@ -41,6 +57,7 @@ def _sanitize(entry: dict) -> dict:
         "added_at": float(entry.get("added_at", 0) or 0),
         "last_seen": entry.get("last_seen"),
         "info": entry.get("info", {}) if isinstance(entry.get("info"), dict) else {},
+        "airhand": _sanitize_airhand(entry.get("airhand")),
     }
     return out
 
@@ -152,6 +169,8 @@ class DeviceStore:
                 "added_at": (existed or {}).get("added_at", time.time()),
                 "last_seen": time.time(),
                 "info": info if isinstance(info, dict) else {},
+                # 重新配对只更新 LAN 凭据；Airhand 绑定由用户显式撤销（DD-4）
+                "airhand": (existed or {}).get("airhand", {}),
             })
             devices[name] = entry
             self._save_locked(devices)
@@ -204,6 +223,37 @@ class DeviceStore:
             del devices[name]
             self._save_locked(devices)
             return True
+
+    # ---------- 跨网远控绑定（契约 V0.1 DD-4） ----------
+
+    def airhand_of(self, name: str) -> dict:
+        """设备的 Airhand 身份绑定（hostKey/boundAt/relayServer）；未绑定返回空 dict。"""
+        with self._lock:
+            entry = self._load().get(name)
+        binding = _sanitize_airhand((entry or {}).get("airhand"))
+        return binding
+
+    def bind_airhand(self, name: str, host_key: str, relay_server: str) -> None:
+        """显式绑定对端公钥（首次配对后由用户确认安全码再写入）。"""
+        binding = _sanitize_airhand({
+            "hostKey": host_key,
+            "boundAt": time.time(),
+            "relayServer": relay_server,
+        })
+        if not binding:
+            raise ValueError("host_key 不能为空")
+        with self._lock:
+            devices = self._load()
+            if name not in devices:
+                raise KeyError(name)
+            self._mutate_locked(devices, name,
+                                lambda e: e.update({"airhand": binding}))
+
+    def unbind_airhand(self, name: str) -> None:
+        """撤销信任：之后连接按未绑定处理（重装/换钥时需重新确认）。"""
+        with self._lock:
+            devices = self._load()
+            self._mutate_locked(devices, name, lambda e: e.update({"airhand": {}}))
 
 
 def default_store() -> DeviceStore:

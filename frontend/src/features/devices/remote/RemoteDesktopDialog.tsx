@@ -1,0 +1,609 @@
+// 远程桌面工作区：真实画面（浏览器直连 sidecar + WebCodecs）、输入、控制权与状态覆盖。
+// 不嵌入上游控制台、不使用原生弹窗；画面包格式见 airhand-proto/src/media.rs。
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/select";
+import { useI18n } from "@/i18n";
+import { apiSend, ApiError } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+
+import type { DeviceEntry } from "../types";
+import type { RemoteConnectResult, RemoteTakeoverResult } from "./apiTypes";
+import { remoteErrorText } from "./errors";
+import { isPasteShortcut, mouseUpEvents } from "./input";
+import { buttonName, normalizePoint } from "./media";
+import { useRemoteDesktop } from "./useRemoteDesktop";
+
+interface Props {
+  open: boolean;
+  device: DeviceEntry;
+  session: RemoteConnectResult;
+  onClose: () => void;
+}
+
+function codeOf(error: unknown): string {
+  return error instanceof ApiError ? error.errorCode || "" : "";
+}
+
+export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
+  const { t, fmt } = useI18n();
+  const desktop = useRemoteDesktop(device.name);
+  const { state, canvasRef } = desktop;
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const hiddenInputRef = useRef<HTMLTextAreaElement | null>(null);
+  // 最近一次物理键按下时刻：区分“物理键带出的字符”（已走 key 事件）与系统面板/IME 直插（无 keydown）
+  const lastKeyAt = useRef(0);
+  // 已转发给对端的按键/按钮集合：断线、焦点被本地控件接走、指针取消时据此配平释放
+  const pressedKeys = useRef<Set<string>>(new Set());
+  const pressedButtons = useRef<Set<string>>(new Set());
+  const [fitMode, setFitMode] = useState<"contain" | "actual">("contain");
+  const [fps, setFps] = useState("30");
+  const [bitrate, setBitrate] = useState("4000");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  const lastRejected = useRef<string>("");
+  // 桌面壳（pywebview）内 requestFullscreen 不会放大 WinForms 宿主窗口，
+  // 优先走原生窗口全屏桥；浏览器形态仍然回退到 Fullscreen API。
+  const nativeFsRef = useRef(false);
+
+  const nativeFullscreenApi = useCallback(() => {
+    const api = (
+      window as unknown as {
+        pywebview?: {
+          api?: {
+            toggle_fullscreen?: () => Promise<{ ok?: boolean; fullscreen?: boolean }>;
+            set_fullscreen?: (on: boolean) => Promise<{ ok?: boolean; fullscreen?: boolean }>;
+          };
+        };
+      }
+    ).pywebview?.api;
+    return api && typeof api.toggle_fullscreen === "function" ? api : null;
+  }, []);
+
+  const exitNativeFullscreen = useCallback(async () => {
+    const api = nativeFullscreenApi();
+    if (!api?.set_fullscreen) return;
+    try {
+      await api.set_fullscreen(false);
+    } catch {
+      // 窗口已销毁等场景忽略
+    }
+    nativeFsRef.current = false;
+    setFullscreen(Boolean(document.fullscreenElement));
+    desktop.sendReleaseAll();
+  }, [nativeFullscreenApi, desktop]);
+
+  // 打开即连接（令牌由后端签发，按会话绑定）
+  useEffect(() => {
+    if (!open) return;
+    desktop.connect(session.uiUrl, session.role, "");
+    // 只在打开时连接一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, session.uiUrl]);
+
+  // 隐藏输入框是 IME/粘贴的落点：打开就把焦点交给它（不先点画布也能 Ctrl+V），
+  // 点过标题栏按钮/下拉后也回来（onClickCapture），否则本地 paste 事件没有接收者。
+  const focusHiddenInput = useCallback(() => {
+    hiddenInputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    // 等 Radix 对话框的自动聚焦跑完再把焦点挪到输入框
+    const timer = window.setTimeout(focusHiddenInput, 0);
+    return () => window.clearTimeout(timer);
+  }, [open, focusHiddenInput]);
+
+  // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例
+  const canvasStyle = useMemo(() => {
+    if (fitMode === "contain") {
+      return { maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto" };
+    }
+    return {
+      width: state.videoSize.width ? `${state.videoSize.width}px` : undefined,
+      height: state.videoSize.height ? `${state.videoSize.height}px` : undefined,
+      maxWidth: "none",
+      maxHeight: "none",
+    };
+  }, [fitMode, state.videoSize]);
+
+  const close = useCallback(async () => {
+    if (nativeFsRef.current) await exitNativeFullscreen();
+    await desktop.disconnect();
+    onClose();
+  }, [desktop, onClose, exitNativeFullscreen]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const node = contentRef.current;
+    if (!node) return;
+    const nativeApi = nativeFullscreenApi();
+    if (nativeApi?.toggle_fullscreen) {
+      try {
+        const result = await nativeApi.toggle_fullscreen();
+        if (result?.ok) {
+          const active = Boolean(result.fullscreen);
+          nativeFsRef.current = active;
+          setFullscreen(active);
+          if (!active) desktop.sendReleaseAll();
+          return;
+        }
+      } catch {
+        // 原生桥失败时回退浏览器全屏
+      }
+    }
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await node.requestFullscreen();
+      }
+    } catch {
+      // 浏览器拒绝全屏（例如无用户手势）
+    }
+  }, [desktop, nativeFullscreenApi]);
+
+  useEffect(() => {
+    const onChange = () => {
+      const active = Boolean(document.fullscreenElement) || nativeFsRef.current;
+      setFullscreen(active);
+      if (!active) desktop.sendReleaseAll();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [desktop]);
+
+  // 仅卸载时退出原生全屏：不能并入上面的监听 effect——依赖变化会重跑清理，
+  // 把刚切好的全屏立刻退掉（实测全屏按钮"点了没放大"的根因）。
+  useEffect(
+    () => () => {
+      if (nativeFsRef.current) {
+        nativeFsRef.current = false;
+        void nativeFullscreenApi()?.set_fullscreen?.(false);
+      }
+    },
+    [nativeFullscreenApi],
+  );
+
+  // 输入：只有控制者且工作区在前台时发送
+  const sendKey = useCallback(
+    (code: string, down: boolean) => {
+      desktop.sendInput([{ type: "key", code, down }]);
+    },
+    [desktop],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const isFormTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      // 工作区自己的隐藏输入框（IME/粘贴）不算本地输入框：键位照常发往对端
+      if (target === hiddenInputRef.current) return false;
+      const tag = target.tagName.toLowerCase();
+      return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      lastKeyAt.current = performance.now();
+      if (event.isComposing || isFormTarget(event.target)) return;
+      // Ctrl/Cmd+V、Shift+Insert 不转发：文本由 onPaste 单路发送，转发物理键会让对端双重粘贴
+      if (isPasteShortcut(event)) return;
+      if (event.key === "Escape") {
+        // 桌面壳原生全屏下 Esc 先退出全屏（并释放按键），不再直接关闭工作区
+        if (nativeFsRef.current) {
+          event.preventDefault();
+          void exitNativeFullscreen();
+          return;
+        }
+        if (!document.fullscreenElement) {
+          event.preventDefault();
+          void close();
+          return;
+        }
+      }
+      if (["F5", "F11", "F12"].includes(event.key)) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && ["I", "J", "C"].includes(event.key.toUpperCase())) return;
+      event.preventDefault();
+      pressedKeys.current.add(event.code);
+      sendKey(event.code, true);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (isFormTarget(event.target)) {
+        // 焦点被本地表单控件接走时 keyup 会被拦下：此前转发过的按下键无法逐键配平，
+        // 整组释放一次，避免对端残留按住状态（与 window blur 的 releaseAll 同一兜底）
+        if (pressedKeys.current.delete(event.code)) {
+          pressedKeys.current.clear();
+          desktop.sendReleaseAll();
+        }
+        return;
+      }
+      if (isPasteShortcut(event)) return;
+      if (["F5", "F11", "F12"].includes(event.key)) return;
+      event.preventDefault();
+      pressedKeys.current.delete(event.code);
+      sendKey(event.code, false);
+    };
+    // 失焦时清空本地按下镜像（host 侧由 useRemoteDesktop 的 blur/visibilitychange 释放）
+    const onBlur = () => {
+      pressedKeys.current.clear();
+      pressedButtons.current.clear();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [open, close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll]);
+
+  // 断线/被对端结束/角色切换：清空本地按下镜像。按键的物理释放由 host 侧兜底
+  // （sidecar 在 UI WS 结束时发 ReleaseAll，见 phase6_input_edges.md 第 6 项）
+  useEffect(() => {
+    pressedKeys.current.clear();
+    pressedButtons.current.clear();
+  }, [state.connEpoch, state.role]);
+
+  // 输入拒绝提示（人接管时 AI 被拒；查看者输入被拒）
+  useEffect(() => {
+    if (!state.rejected) return;
+    const key = `${state.rejected.code}:${state.rejected.message}`;
+    if (lastRejected.current === key) return;
+    lastRejected.current = key;
+    toast(t(state.rejected.message || remoteErrorText(state.rejected.code)));
+  }, [state.rejected, t]);
+
+  const point = (event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      ...normalizePoint(event.clientX, event.clientY, rect, { x: rect.left, y: rect.top }),
+      rect,
+    };
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (state.role !== "controller") return;
+    const p = point(event);
+    desktop.sendMove({ type: "mouseMove", x: p.x, y: p.y, stream: 0 });
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    focusHiddenInput();
+    const name = buttonName(event.button);
+    if (!name || state.role !== "controller") return;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 合成事件/已释放的指针拿不到捕获，不影响本次点击下发
+    }
+    pressedButtons.current.add(name);
+    const p = point(event);
+    desktop.sendInput([
+      { type: "mouseMove", x: p.x, y: p.y, stream: 0 },
+      { type: "mouseButton", button: name, down: true },
+    ]);
+  };
+
+  const releasePressedButtons = useCallback(() => {
+    const pressed = pressedButtons.current;
+    if (pressed.size === 0) return;
+    desktop.sendInput(mouseUpEvents(pressed));
+    pressed.clear();
+  }, [desktop]);
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const name = buttonName(event.button);
+    // 只抬起本画布按下过的按钮；窗口兜底（指针移出画布、capture 失败）见下方 effect
+    if (!name || !pressedButtons.current.delete(name)) return;
+    desktop.sendInput([{ type: "mouseButton", button: name, down: false }]);
+  };
+
+  // 指针取消 / 捕获丢失 / 在画布外抬起：统一释放已按下按钮，避免对端鼠标“粘住”
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener("pointerup", releasePressedButtons);
+    window.addEventListener("pointercancel", releasePressedButtons);
+    return () => {
+      window.removeEventListener("pointerup", releasePressedButtons);
+      window.removeEventListener("pointercancel", releasePressedButtons);
+    };
+  }, [open, releasePressedButtons]);
+
+  const onWheel = (event: ReactWheelEvent<HTMLCanvasElement>) => {
+    if (state.role !== "controller") return;
+    event.preventDefault();
+    const dy = event.deltaY > 0 ? -120 : 120;
+    desktop.sendInput([{ type: "wheel", dx: 0, dy }]);
+  };
+
+  const takeover = async () => {
+    if (state.sid === null) return;
+    setTakingOver(true);
+    try {
+      const result = await apiSend<RemoteTakeoverResult>(
+        `/devices/${encodeURIComponent(device.name)}/remote/takeover`,
+        "POST",
+        { sid: state.sid },
+      );
+      desktop.reconnect(result);
+      toast(t("已接管输入控制"));
+    } catch (e) {
+      toast(remoteErrorText(codeOf(e), errorMessage(e, fmt)));
+    } finally {
+      setTakingOver(false);
+    }
+  };
+
+  const release = async () => {
+    if (state.sid === null) return;
+    setReleasing(true);
+    try {
+      const result = await apiSend<{ uiUrl: string; role: "viewer" }>(
+        `/devices/${encodeURIComponent(device.name)}/remote/release`,
+        "POST",
+        { sid: state.sid, sessionId: state.sessionId },
+      );
+      desktop.reconnect(result);
+      toast(t("已释放输入控制"));
+    } catch (e) {
+      toast(remoteErrorText(codeOf(e), errorMessage(e, fmt)));
+    } finally {
+      setReleasing(false);
+    }
+  };
+
+  const retry = () => {
+    desktop.connect(session.uiUrl, state.role, state.sessionId);
+  };
+
+  const describeError = (text: string): string => {
+    const prefix = "codec-unsupported:";
+    if (text.startsWith(prefix)) return fmt("对端编码格式不受支持：{0}", text.slice(prefix.length));
+    const known: Record<string, string> = {
+      "decode-unsupported": "当前浏览器不支持 WebCodecs 解码",
+      "session-closed": "会话已结束",
+      "capture-failed": "对端屏幕采集失败（正在重试）",
+      "missing-permissions": "对端缺少屏幕或输入权限",
+      wayland: "对端是 Wayland 桌面，只能采集 X11 程序",
+      "ws-closed": "与远程控制服务的连接已断开",
+    };
+    return known[text] ? t(known[text]) : t(text);
+  };
+
+  const phaseLabel = (() => {
+    switch (state.phase) {
+      case "connecting":
+        return t("正在连接…");
+      case "waiting":
+        return t("已连接，等待首帧…");
+      case "live":
+        return state.role === "controller" ? t("控制中") : t("只读观察");
+      case "closed":
+      case "error":
+        return t("已断开");
+      default:
+        return state.phase;
+    }
+  })();
+
+  const stats = state.stats;
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (!next ? void close() : undefined)}>
+      <DialogContent
+        ref={contentRef}
+        showCloseButton={false}
+        // 点任何非输入控件后把焦点还给隐藏输入框：否则 IME 组合与 paste 都没有落点
+        onClickCapture={(event) => {
+          const target = event.target;
+          if (target instanceof HTMLElement) {
+            const tag = target.tagName.toLowerCase();
+            if (tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable) return;
+          }
+          focusHiddenInput();
+        }}
+        className="top-0 left-0 flex h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-[#0b0d10] p-0 text-zinc-200 sm:max-w-none"
+      >
+        <header className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
+          <Monitor className="size-4 text-zinc-400" aria-hidden />
+          <span className="text-sm font-semibold">{device.name}</span>
+          <span
+            className={cn(
+              "rounded px-1.5 py-0.5 text-[11px] font-medium",
+              state.phase === "live"
+                ? state.role === "controller"
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-sky-500/15 text-sky-300"
+                : "bg-white/10 text-zinc-400",
+            )}
+          >
+            {phaseLabel}
+          </span>
+          {state.encoderName ? (
+            <span className="text-[11px] text-zinc-500">{state.encoderName}</span>
+          ) : null}
+          <span className="flex-1" />
+          {state.displays.length > 1 ? (
+            <Select
+              className="w-36"
+              value={String(state.displayIndex)}
+              options={state.displays.map((d) => ({
+                value: String(d.index),
+                label: d.name,
+              }))}
+              onChange={(value) => desktop.switchDisplay(Number(value))}
+            />
+          ) : null}
+          <Select
+            className="w-24"
+            value={fps}
+            options={[
+              { value: "30", label: t("30 帧") },
+              { value: "60", label: t("60 帧") },
+            ]}
+            onChange={(value) => {
+              setFps(value);
+              desktop.sendQuality(Number(value), Number(bitrate));
+            }}
+          />
+          <Select
+            className="w-28"
+            value={bitrate}
+            options={[
+              { value: "2000", label: "2 Mbps" },
+              { value: "4000", label: "4 Mbps" },
+              { value: "8000", label: "8 Mbps" },
+            ]}
+            onChange={(value) => {
+              setBitrate(value);
+              desktop.sendQuality(Number(fps), Number(value));
+            }}
+          />
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"
+            onClick={() => setFitMode((m) => (m === "contain" ? "actual" : "contain"))}
+          >
+            <Scaling className="mr-1 size-3.5" aria-hidden />
+            {fitMode === "contain" ? t("适应窗口") : t("原始比例")}
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="outline"
+            className="border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"
+            aria-label={fullscreen ? t("退出全屏") : t("全屏")}
+            onClick={() => void toggleFullscreen()}
+          >
+            {fullscreen ? <Minimize2 className="size-3.5" /> : <Expand className="size-3.5" />}
+          </Button>
+          {state.phase === "live" ? (
+            state.role === "controller" ? (
+              <Button type="button" size="xs" variant="outline" disabled={releasing} onClick={() => void release()}>
+                {releasing ? t("释放中…") : t("释放控制")}
+              </Button>
+            ) : (
+              <Button type="button" size="xs" disabled={takingOver} onClick={() => void takeover()}>
+                <MousePointerClick className="mr-1 size-3.5" aria-hidden />
+                {takingOver ? t("接管中…") : t("请求控制")}
+              </Button>
+            )
+          ) : null}
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="border-destructive/40 bg-transparent text-destructive hover:bg-destructive/10"
+            onClick={() => void close()}
+          >
+            <Power className="mr-1 size-3.5" aria-hidden />
+            {t("断开")}
+          </Button>
+        </header>
+
+        <div ref={areaRef} className="relative flex-1 overflow-auto">
+          <div className="flex min-h-full min-w-full items-center justify-center p-2">
+            <canvas
+              ref={canvasRef}
+              tabIndex={0}
+              style={{
+                ...canvasStyle,
+                cursor: state.cursorCss,
+                touchAction: "none",
+              }}
+              className="bg-black outline-none"
+              onPointerMove={onPointerMove}
+              onPointerDown={onPointerDown}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => releasePressedButtons()}
+              onLostPointerCapture={() => releasePressedButtons()}
+              onContextMenu={(e) => e.preventDefault()}
+              onWheel={onWheel}
+            />
+          </div>
+          <textarea
+            ref={hiddenInputRef}
+            aria-label={t("远程键盘输入")}
+            tabIndex={-1}
+            className="pointer-events-none absolute h-px w-px opacity-0"
+            onInput={(e) => {
+              // 键位与 IME 都发往对端：本地不留字符（组合输入由 compositionend 处理）
+              e.currentTarget.value = "";
+            }}
+            onBeforeInput={(e) => {
+              // 系统 emoji 面板（Win+.）/ IME 直插走 beforeinput(insertText)，不触发 compositionend。
+              // 只补发含非 ASCII 码点的插入：纯 ASCII 已由物理键位发出，避免重复上屏；
+              // 紧随 keydown 的插入也跳过（那是物理键带出来的字符）。
+              const native = e.nativeEvent as InputEvent;
+              if (native.inputType !== "insertText" && native.inputType !== "insertReplacementText") return;
+              const text = native.data ?? "";
+              if (!text || !/[^\x00-\x7f]/.test(text)) return;
+              if (performance.now() - lastKeyAt.current < 200) return;
+              desktop.sendInput([{ type: "text", text }]);
+              e.preventDefault();
+            }}
+            onCompositionEnd={(e) => {
+              if (e.data) desktop.sendInput([{ type: "text", text: e.data }]);
+            }}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text");
+              if (text) {
+                desktop.sendInput([{ type: "text", text }]);
+                e.preventDefault();
+              }
+            }}
+          />
+          {state.phase !== "live" ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+              <div className="max-w-md rounded-lg border border-white/10 bg-[#14171c] px-5 py-4 text-center">
+                <div className="text-sm font-medium">{phaseLabel}</div>
+                {state.errorText ? (
+                  <p className="mt-1 text-xs break-all text-zinc-400">{describeError(state.errorText)}</p>
+                ) : null}
+                {state.phase === "error" || state.phase === "closed" ? (
+                  <div className="mt-3 flex justify-center gap-2">
+                    <Button type="button" size="xs" variant="outline" onClick={retry}>
+                      {t("重试")}
+                    </Button>
+                    <Button type="button" size="xs" variant="outline" onClick={() => void close()}>
+                      {t("关闭")}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {state.retrying ? (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 rounded bg-warning/90 px-2 py-1 text-[11px] text-black">
+              {t("连接中断，正在重连…")}
+            </div>
+          ) : null}
+        </div>
+
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 px-3 py-1.5 text-[11px] text-zinc-500">
+          <span>{fmt("帧率 {0} fps", stats ? stats.fps.toFixed(0) : "—")}</span>
+          <span>{fmt("码率 {0} kbps", stats ? stats.kbps.toFixed(0) : "—")}</span>
+          <span>{fmt("时延 {0} ms", stats?.rttMs != null ? stats.rttMs.toFixed(0) : "—")}</span>
+          <span>{stats?.direct ? t("路径：直连") : t("路径：中转")}</span>
+          <span>{fmt("已收帧 {0}", stats ? stats.frames : 0)}</span>
+          {stats && stats.width ? (
+            <span>
+              {stats.width}×{stats.height}
+            </span>
+          ) : null}
+          <span className="flex-1" />
+          <span>{fmt("设备 {0}", device.name)}</span>
+        </footer>
+      </DialogContent>
+    </Dialog>
+  );
+}

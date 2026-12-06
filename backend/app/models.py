@@ -215,6 +215,8 @@ class DeviceStatus(Base):
     summary = Column(Text, default="")
     ts = Column(Float, default=0)
     notified_seq = Column(Integer, default=0)
+    # 最近一次发出人读提醒的时间（秒）；用于 30 秒内重复 hook.stop 的合并
+    notified_at = Column(Float, default=0)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     __table_args__ = (
@@ -252,3 +254,33 @@ class Loop(Base):
     skills = Column(Text, default="")
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class RemoteSession(Base):
+    """跨网远控会话（契约 V0.1 §3.4）：只记生命周期与路径，不存画面与输入。"""
+
+    __tablename__ = "remote_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    device_id = Column(String(100), nullable=False, index=True)
+    sid = Column(Integer, nullable=False)          # Airhand 会话内编号
+    started_at = Column(Float, default=0)
+    ended_at = Column(Float, nullable=True)
+    path = Column(String(20), default="relay")     # relay / direct
+    last_error = Column(String(200), default="")
+
+
+class RemoteAudit(Base):
+    """跨网远控审计（契约 V0.1 §3.4/§1）：只记元数据，正文（命令/路径/输入）不入库。"""
+
+    __tablename__ = "remote_audit"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ts = Column(Float, default=0, index=True)
+    device_id = Column(String(100), nullable=False, index=True)
+    actor = Column(String(20), default="agent")    # human / agent
+    session_id = Column(String(100), default="")
+    req_id = Column(Integer, default=0)
+    op = Column(String(50), default="")
+    code = Column(String(50), default="")
+    bytes = Column(Integer, default=0)

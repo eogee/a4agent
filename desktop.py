@@ -3,10 +3,12 @@
 用法：
     python desktop.py
 """
+import logging
 import os
 import socket
 import sys
 import threading
+import time
 
 # 允许从项目根目录导入 backend 包（pyinstaller 打包时也依赖此路径策略）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -129,8 +131,38 @@ from backend.app.desktop_recovery import (  # noqa: E402
 
 
 _WINDOW = None
-# pywebview 的 Window 没有 visible 属性，可见性由关窗/唤回事件自己记
-_STATE = {"quitting": False, "visible": True, "tray": None}
+# pywebview 的 Window 没有 visible 属性，可见性由关窗/唤回事件自己记；
+# fullscreen 是壳内镜像（pywebview 的 Window.fullscreen 只在构造时赋值，
+# toggle_fullscreen 不会回写，直接读它会在第二次 set_fullscreen 时拿旧值）
+_STATE = {"quitting": False, "visible": True, "tray": None, "fullscreen": False}
+
+# 桌面壳收尾日志走 backend.app 命名空间，与后端同一条 a4agent.log 通道
+_exit_logger = logging.getLogger("backend.app")
+
+
+def _window_fullscreen(target=None) -> dict:
+    """切换/设置原生全屏，返回 {"ok": bool, "fullscreen": bool}。
+
+    target=None 表示切换；否则只在当前状态与目标不同时才切换（幂等）。
+    状态以壳内镜像 _STATE["fullscreen"] 为准：pywebview 的 Window.fullscreen
+    不随 toggle_fullscreen 更新（只反映构造值），照它判断会让 set_fullscreen
+    在第二次调用时误判为 no-op。
+    """
+    import webview as _webview
+
+    windows = getattr(_webview, "windows", None) or []
+    win = windows[0] if windows else None
+    if win is None:
+        return {"ok": False}
+    current = bool(_STATE.get("fullscreen", False))
+    try:
+        if target is None or current != bool(target):
+            win.toggle_fullscreen()
+            current = not current
+        _STATE["fullscreen"] = current
+        return {"ok": True, "fullscreen": current}
+    except Exception:  # noqa: BLE001 - 原生层不可用时前端自行回退浏览器行为
+        return {"ok": False}
 
 
 class DesktopApi:
@@ -196,6 +228,14 @@ class DesktopApi:
                 except Exception:
                     pass
         return {"ok": True}
+
+    def toggle_fullscreen(self):
+        """原生全屏切换（WinForms 直接改窗口样式，不是 requestFullscreen）。"""
+        return _window_fullscreen()
+
+    def set_fullscreen(self, on: bool):
+        """把原生全屏设到目标状态；已在目标状态时不动作（幂等）。"""
+        return _window_fullscreen(bool(on))
 
 
 def find_free_port() -> int:
@@ -273,6 +313,132 @@ def _apply_closing_policy(win, state) -> None:
     win.events.closing += on_closing  # Event 没有 listen 方法，订阅只能用 +=
 
 
+WEBVIEW2_MISSING_TEXT = (
+    "未检测到 Microsoft Edge WebView2 运行时，a4agent 桌面窗口无法启动。\n\n"
+    "点击“确定”用浏览器打开下载页，安装后重新启动 a4agent；点击“取消”退出。"
+)
+
+
+def _message_box(text: str, title: str, flags: int) -> int:
+    """原生 MessageBoxW；返回按钮 ID（IDOK=1 / IDCANCEL=2）。"""
+    import ctypes
+
+    return int(ctypes.windll.user32.MessageBoxW(None, text, title, flags))
+
+
+def _ensure_webview2_runtime() -> None:
+    """启动期确认 WebView2 运行时；缺失时给出原生安装引导并以退出码 2 收场。
+
+    检测异常/非 Windows 一律放行——桌面壳绝不因检测本身被拦在启动线外；
+    缺失时也不能黑屏闪退或弹 traceback，必须是一次明确的「确定/取消」对话框。
+    """
+    try:
+        from backend.app import webview2_check
+
+        hint = webview2_check.install_hint()
+    except Exception:  # noqa: BLE001 - 检测失败不阻塞启动
+        return
+    if hint.get("ok"):
+        _exit_logger.debug("WebView2 运行时已安装：%s", hint.get("version"))
+        return
+    MB_OKCANCEL = 0x1
+    MB_ICONWARNING = 0x30
+    IDOK = 1
+    try:
+        choice = _message_box(WEBVIEW2_MISSING_TEXT, "a4agent", MB_OKCANCEL | MB_ICONWARNING)
+    except Exception:  # noqa: BLE001 - 弹窗不可用按取消处理，干净退出
+        choice = 0
+    if choice == IDOK:
+        try:
+            import webbrowser
+
+            url = str(hint.get("downloadUrl") or webview2_check.DOWNLOAD_URL)
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001 - 打开失败也要退出，不弹 traceback
+            pass
+    clear_instance()  # 本次未写实例记录，顺手清掉可能残留的死记录
+    sys.exit(2)
+
+
+def _run_step(label: str, fn, timeout: float) -> bool:
+    """在 daemon 线程里执行一个有界的收尾步骤；超时/异常只记录、不中断后续。
+
+    收尾每一步都可能踩第三方阻塞（子进程枚举、socket、DLL 卸载），任何一步
+    真卡死都不能把进程带走——超时跳过，由看门狗保证进程必然收场。
+    """
+    result: dict = {}
+
+    def _target() -> None:
+        try:
+            fn()
+            result["ok"] = True
+        except BaseException as exc:  # noqa: BLE001 - 收尾异常一律吞掉
+            result["error"] = exc
+
+    thread = threading.Thread(target=_target, daemon=True, name=f"exit-{label}")
+    started = time.monotonic()
+    thread.start()
+    thread.join(timeout)
+    elapsed = time.monotonic() - started
+    if thread.is_alive():
+        _exit_logger.warning("退出收尾 %s 超时（>%.1fs），跳过继续", label, timeout)
+        return False
+    error = result.get("error")
+    if error is not None:
+        _exit_logger.warning("退出收尾 %s 失败：%r（%.2fs）", label, error, elapsed)
+        return False
+    _exit_logger.info("退出收尾 %s 完成（%.2fs）", label, elapsed)
+    return True
+
+
+def _stop_tray() -> None:
+    tray = _STATE.get("tray")
+    if tray is not None:
+        tray.stop()
+
+
+def _stop_task_runner() -> None:
+    from backend.app import task_runner
+
+    task_runner.shutdown_all("应用退出")
+
+
+def _stop_opencode_listen() -> None:
+    from backend.app import opencode_listen
+
+    opencode_listen.stop()
+
+
+def _stop_llama() -> None:
+    from backend.app.llama import runtime as llama_runtime
+
+    llama_runtime.shutdown()
+
+
+def _stop_node_guardian() -> None:
+    # 设备运行时守护：与 main.py 的 atexit 语义一致，桌面态 os._exit
+    # 不触发 atexit，需在此显式停止（未启用设备功能时不创建实例）
+    from backend.app.devices import node_proc
+
+    if node_proc.guardian is not None:
+        node_proc.guardian.stop()
+
+
+def _stop_remote_sidecar() -> None:
+    # 跨网远控 sidecar：随后端退出回收（未使用时为惰性单例，无需停止）
+    from backend.app.devices import remote as remote_service
+
+    if remote_service.service is not None:
+        remote_service.service.shutdown()
+
+
+def _stop_host_module() -> None:
+    """跨设备主机侧回收（HostManager 由另一路实现；缺失/未启用时静默跳过）。"""
+    from backend.app.devices import host as host_module
+
+    host_module.stop_for_exit()
+
+
 def main() -> None:
     global _WINDOW
 
@@ -303,6 +469,9 @@ def main() -> None:
         ctypes.windll.user32.MessageBoxW(None, "a4agent 已在运行中。", "提示", 0x40)
         return
 
+    # 互斥体到手后、建窗前检查 WebView2：缺失时引导下载并干净退出
+    _ensure_webview2_runtime()
+
     port = find_free_port()
     t = threading.Thread(target=start_server, args=(port,), daemon=True)
     t.start()
@@ -325,42 +494,24 @@ def main() -> None:
     _start_tray(win)
 
     webview.start()
-    # 窗口关闭后先回收托盘、本地推理引擎（llama-server 子进程）与无头任务
-    # 子进程，再强制退出，避免后台线程/子进程挂住进程
-    tray = _STATE.get("tray")
-    if tray is not None:
-        try:
-            tray.stop()
-        except Exception:  # noqa: BLE001 - 托盘收尾失败不影响退出
-            pass
-    try:
-        from backend.app import task_runner
-
-        task_runner.shutdown_all("应用退出")
-    except Exception:
-        pass
-    try:
-        from backend.app import opencode_listen
-
-        opencode_listen.stop()
-    except Exception:
-        pass
-    try:
-        from backend.app.llama import runtime as llama_runtime
-
-        llama_runtime.shutdown()
-    except Exception:
-        pass
-    try:
-        # 设备运行时守护：与 main.py 的 atexit 语义一致，桌面态 os._exit
-        # 不触发 atexit，需在此显式停止（未启用设备功能时不创建实例）
-        from backend.app.devices import node_proc
-
-        if node_proc.guardian is not None:
-            node_proc.guardian.stop()
-    except Exception:
-        pass
+    # 收尾开始即启看门狗：任何一步真卡死（第三方 join、DLL 卸载）也保证
+    # 3 s 内进程收场；正常路径在 os._exit(0) 前 cancel。
+    watchdog = threading.Timer(2.8, os._exit, args=(0,))
+    watchdog.daemon = True
+    watchdog.start()
+    started = time.monotonic()
+    _exit_logger.info("开始退出收尾（看门狗 2.8s）")
+    # 每步独立有界：托盘先停，其余按原顺序回收；host 由主会话实现，缺失即跳过
+    _run_step("tray.stop", _stop_tray, 0.5)
+    _run_step("task_runner.shutdown_all", _stop_task_runner, 1.0)
+    _run_step("opencode_listen.stop", _stop_opencode_listen, 0.3)
+    _run_step("llama.shutdown", _stop_llama, 0.8)
+    _run_step("node_guardian.stop", _stop_node_guardian, 0.8)
+    _run_step("remote.shutdown", _stop_remote_sidecar, 1.2)
+    _run_step("host.stop_for_exit", _stop_host_module, 1.2)
     clear_instance()
+    _exit_logger.info("退出收尾结束（%.2fs）", time.monotonic() - started)
+    watchdog.cancel()
     os._exit(0)
 
 

@@ -145,7 +145,7 @@ def ensure_schema() -> None:
 
     # Skill 管理两张表的补建：对旧库（create_all 时模型尚不存在的情况）兜底
     from .models import (AgentTask, DeviceStatus, Loop, McpMigration, McpTrash,
-                         SkillMigration, SkillTrash)
+                         RemoteAudit, RemoteSession, SkillMigration, SkillTrash)
 
     Base.metadata.create_all(
         bind=engine,
@@ -157,6 +157,8 @@ def ensure_schema() -> None:
             AgentTask.__table__,
             Loop.__table__,
             DeviceStatus.__table__,
+            RemoteSession.__table__,
+            RemoteAudit.__table__,
         ],
     )
 
@@ -225,6 +227,14 @@ def ensure_schema() -> None:
                 conn.execute(text("ALTER TABLE feedback ADD COLUMN image_count INTEGER NOT NULL DEFAULT 0"))
             if "emailed" not in fcols:
                 conn.execute(text("ALTER TABLE feedback ADD COLUMN emailed BOOLEAN NOT NULL DEFAULT 0"))
+
+        # 设备状态：记录最近一次人读提醒时间（秒），供 30 秒内重复 hook.stop 合并；
+        # 旧库历史行默认 0，视为「很久未提醒」，不影响正常提醒
+        dcols = {row[1] for row in conn.execute(text("PRAGMA table_info(device_status)"))}
+        if dcols and "notified_at" not in dcols:
+            conn.execute(
+                text("ALTER TABLE device_status ADD COLUMN notified_at FLOAT DEFAULT 0")
+            )
 
         _migrate_targets_v2(conn, text)
 

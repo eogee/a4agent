@@ -729,3 +729,259 @@ def install_skill(body: dict):
 
     return {"installed": installed, "skipped": skipped,
             "total": len(targets)}
+
+
+# --------------------------------------------------------------------------
+# 跨网远控（Airhand 共享通道，契约 V0.1）
+#
+# 后端只做编排：设备身份绑定、会话、控制权、审计元数据；视频与输入由浏览器
+# 直连 sidecar（DD-3），业务操作经 sidecar 转发给对端适配层。
+# --------------------------------------------------------------------------
+
+def _raise_remote_error(e):
+    """SidecarError → HTTPException（detail 带 code，前端原样展示 message）。"""
+    from ...devices.remote import SidecarError
+
+    if isinstance(e, SidecarError):
+        status = e.status if isinstance(e.status, int) and e.status >= 400 else 502
+        raise HTTPException(status, {"message": e.message, "code": e.code})
+    raise e
+
+
+def _remote():
+    from ...devices.remote import get_remote
+
+    return get_remote()
+
+
+@router.get("/remote/config")
+def remote_config_get():
+    from ...devices.remote_config import get_config
+
+    return get_config().load()
+
+
+@router.put("/remote/config")
+def remote_config_put(body: dict):
+    from ...devices.remote_config import get_config
+
+    try:
+        return get_config().save(
+            str(body.get("relay") or ""), str(body.get("relayPin") or ""))
+    except ValueError as e:
+        raise HTTPException(400, {"message": str(e), "code": "BAD_REQUEST"})
+
+
+def _remote_entry(name: str) -> dict:
+    entry = get_store().get(name)
+    if entry is None:
+        raise HTTPException(404, {"message": f"设备「{name}」不存在",
+                                  "code": "NOT_FOUND"})
+    return entry
+
+
+@router.get("/{name}/remote/status")
+def remote_status(name: str):
+    entry = _remote_entry(name)
+    data = _remote().status()
+    data["deviceId"] = entry.get("device_id") or name
+    data["binding"] = _remote().binding_of(name)
+    data["history"] = _remote().sessions(entry.get("device_id") or name)
+    return data
+
+
+@router.post("/{name}/remote/connect")
+def remote_connect(name: str, body: dict):
+    _remote_entry(name)
+    try:
+        return _remote().connect(name, body)
+    except Exception as e:  # noqa: BLE001 - SidecarError 映射，其余原样抛
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/bind")
+def remote_bind(name: str, body: dict):
+    _remote_entry(name)
+    try:
+        return _remote().bind(name, body)
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/trust/reset")
+def remote_trust_reset(name: str):
+    _remote_entry(name)
+    try:
+        return _remote().trust_reset(name)
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/disconnect")
+def remote_disconnect(name: str, body: dict):
+    _remote_entry(name)
+    sid = body.get("sid")
+    if sid is None:
+        raise HTTPException(400, {"message": "缺少 sid", "code": "BAD_REQUEST"})
+    try:
+        return _remote().disconnect(name, int(sid))
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/takeover")
+def remote_takeover(name: str, body: dict):
+    _remote_entry(name)
+    sid = body.get("sid")
+    if sid is None:
+        raise HTTPException(400, {"message": "缺少 sid", "code": "BAD_REQUEST"})
+    try:
+        return _remote().takeover(name, int(sid), str(body.get("sessionId") or ""))
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/release")
+def remote_release(name: str, body: dict):
+    _remote_entry(name)
+    sid = body.get("sid")
+    if sid is None:
+        raise HTTPException(400, {"message": "缺少 sid", "code": "BAD_REQUEST"})
+    try:
+        return _remote().release(name, int(sid), str(body.get("sessionId") or ""))
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/ui-token")
+def remote_ui_token(name: str, body: dict):
+    _remote_entry(name)
+    sid = body.get("sid")
+    if sid is None:
+        raise HTTPException(400, {"message": "缺少 sid", "code": "BAD_REQUEST"})
+    try:
+        return _remote().ui_token(name, int(sid), str(body.get("role") or "viewer"),
+                                  str(body.get("sessionId") or ""))
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
+@router.post("/{name}/remote/device")
+def remote_device(name: str, body: dict):
+    """AI/主体会话的设备业务（契约 §3.3）。actor 与 sessionId 由调用方声明，
+    输入类操作的控制权判定在 sidecar（人接管 → INPUT_LEASE_TAKEN）。"""
+    _remote_entry(name)
+    try:
+        payload, status = _remote().device_op(name, body)
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+    if status == 202:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(payload, status_code=202)
+    return payload
+
+
+@router.get("/{name}/remote/audit")
+def remote_audit(name: str, limit: int = Query(100, ge=1, le=500)):
+    entry = _remote_entry(name)
+    return {"audit": _remote().audit(entry.get("device_id") or name, limit)}
+
+
+# --------------------------------------------------------------------------
+# 本机被控端（跨网远控 host）
+#
+# 与"远程桌面"（本机控制别人）相反：这里是本机允许别人控制。host 进程由
+# backend/app/devices/host.py 守护；码只在回环接口可见（前端同源读取）。
+# --------------------------------------------------------------------------
+
+def _raise_host_error(e):
+    from ...devices.host import HostError
+    from ...devices.hostcmd import HostCmdError
+
+    if isinstance(e, (HostError, HostCmdError)):
+        raise HTTPException(e.status, {"message": e.message, "code": e.code})
+    raise e
+
+
+def _audit_host_op(op: str, error=None) -> None:
+    """host 生命周期/管理操作审计：只元数据（操作/结果/时间），不含码。"""
+    from ...devices.hostcmd import audit_host
+
+    code = "" if error is None else str(getattr(error, "code", "") or "ERROR")
+    audit_host(op, code)
+
+
+def _host():
+    from ...devices.host import get_manager
+
+    return get_manager()
+
+
+@router.get("/host")
+def host_status():
+    try:
+        return _host().status()
+    except Exception as e:  # noqa: BLE001
+        _raise_host_error(e)
+
+
+@router.post("/host/start")
+def host_start():
+    try:
+        out = _host().start()
+    except Exception as e:  # noqa: BLE001
+        _audit_host_op("host.start", e)
+        _raise_host_error(e)
+    _audit_host_op("host.start")
+    return out
+
+
+@router.post("/host/stop")
+def host_stop():
+    try:
+        out = _host().stop()
+    except Exception as e:  # noqa: BLE001
+        _audit_host_op("host.stop", e)
+        _raise_host_error(e)
+    _audit_host_op("host.stop")
+    return out
+
+
+@router.get("/host/codes")
+def host_codes():
+    try:
+        manager = _host()
+        return {"codes": manager.status()["codes"]}
+    except Exception as e:  # noqa: BLE001
+        _raise_host_error(e)
+
+
+def _host_command(op: str):
+    """经数据目录命令通道执行 host 管理操作；成功返回最新码状态。"""
+    from ...devices.hostcmd import HostCmdError, send
+
+    try:
+        manager = _host()
+        ack = send(manager, op)
+    except Exception as e:  # noqa: BLE001
+        _audit_host_op(op, e)
+        _raise_host_error(e)
+    if not ack.get("ok"):
+        _audit_host_op(op, HostCmdError("HOST_CMD_FAILED", str(ack.get("error") or "")))
+        raise HTTPException(502, {
+            "message": str(ack.get("error") or "被控端未执行管理命令"),
+            "code": "HOST_CMD_FAILED",
+        })
+    _audit_host_op(op)
+    return {"ok": True, "op": op, "codes": manager.status()["codes"]}
+
+
+@router.post("/host/pairing/reset")
+def host_pairing_reset():
+    return _host_command("pairing.reset")
+
+
+@router.post("/host/pairing/forget")
+def host_pairing_forget():
+    return _host_command("pairing.forget")

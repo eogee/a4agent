@@ -1,0 +1,92 @@
+// 跨网远控（Airhand 共享通道）的接口视图类型，与后端 /devices/{name}/remote/* 对齐。
+
+export interface AirhandBinding {
+  hostKey: string;
+  boundAt: number;
+  relayServer: string;
+}
+
+export interface RemoteConfigView {
+  relay: string;
+  relayPin: string;
+}
+
+export interface RemoteSessionView {
+  sid: number;
+  deviceId: string;
+  path: string;
+  state: string;
+}
+
+export interface RemoteHistoryView {
+  sid: number;
+  startedAt: number;
+  endedAt: number | null;
+  path: string;
+  lastError: string;
+}
+
+export interface RemoteStatusView {
+  config: { relay: string; relayPin: string; configured: boolean };
+  sidecar: {
+    state: string;
+    protocolVersion?: number;
+    lastError?: { code: string; message: string } | null;
+    process?: { pid: number | null; port: number | null } | null;
+    logTail?: string[];
+  };
+  sessions: RemoteSessionView[];
+  deviceId: string;
+  binding: Partial<AirhandBinding>;
+  history: RemoteHistoryView[];
+}
+
+export interface RemoteConnectResult {
+  sid: number;
+  hostKey: string;
+  safety: string;
+  path: string;
+  bindingRequired: boolean;
+  bound: boolean;
+  uiToken: string;
+  uiUrl: string;
+  role: "viewer" | "controller";
+}
+
+export interface RemoteLease {
+  sid: number;
+  holder: "none" | "human" | "agent";
+  sessionId: string;
+  expiresAt: number;
+  preempted: boolean;
+}
+
+export interface RemoteTakeoverResult {
+  lease: RemoteLease;
+  sessionId: string;
+  role: "controller";
+  uiToken: string;
+  uiUrl: string;
+}
+
+export interface RemoteStats {
+  fps: number;
+  kbps: number;
+  rttMs?: number | null;
+  jitterMs?: number | null;
+  stallPct?: number;
+  width: number;
+  height: number;
+  frames: number;
+  direct: boolean;
+}
+
+export interface RemoteDisplay {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  primary: boolean;
+}

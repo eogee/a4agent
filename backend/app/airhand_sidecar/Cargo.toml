@@ -1,0 +1,25 @@
+[package]
+name = "a4agent-airhand-sidecar"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 独立工作区：依赖固定版本的 Airhand 实验副本（源码锚点见 README.md）
+[workspace]
+
+[[bin]]
+name = "airhand-sidecar"
+path = "src/main.rs"
+
+[dependencies]
+airhand-link = { path = "../../../../airhand-a4agent/crates/airhand-link" }
+airhand-proto = { path = "../../../../airhand-a4agent/crates/airhand-proto" }
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "io-std", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

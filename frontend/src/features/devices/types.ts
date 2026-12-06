@@ -79,6 +79,8 @@ export interface DeviceEntry {
   added_at: number;
   last_seen: number | null;
   info: Record<string, unknown>;
+  /** 跨网远控的 Airhand 身份绑定（契约 DD-4）；未绑定为空对象 */
+  airhand?: { hostKey?: string; boundAt?: number; relayServer?: string };
 }
 
 export interface SessionStatus {
@@ -151,6 +153,24 @@ export interface RemoteTaskList {
 export interface RemoteTaskDetail extends RemoteTask {
   stdout: string;
   stderr: string;
+}
+
+export interface HostStatusView {
+  state: "unconfigured" | "stopped" | "starting" | "running" | "error" | string;
+  pid: number | null;
+  relay: string;
+  configured: boolean;
+  adopted: boolean;
+  uptimeSeconds: number;
+  codes: {
+    controlCode: string | null;
+    pairingCode: string | null;
+    pairingLocked: boolean;
+    relay: string | null;
+    updatedAt: number | null;
+  };
+  lastError: { code: string; message: string } | null;
+  logTail: string[];
 }
 
 export interface InstallSkillResult {

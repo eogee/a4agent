@@ -1,8 +1,13 @@
 """A 侧拉取器测试：拉取、入库、提醒、单设备失败隔离、staging 缓存。"""
 import json
+import time
 from urllib.parse import unquote
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
 from backend.app.devices import status_watcher
+from backend.app.models import DeviceStatus
 
 
 def _device(name="pc-b", ip="192.168.1.2"):
@@ -164,3 +169,75 @@ def test_staging_path_cached(monkeypatch):
     info_calls = sum(1 for c in clients for p in c.paths
                      if p.startswith("/v1/info"))
     assert info_calls == 1
+
+
+class _FreshClient(_Client):
+    """状态时间取当前时刻：用于验证「新事件会提醒并落 notified_at」。"""
+
+    def request(self, method, path, body=None, timeout=10):
+        if unquote(path).startswith("/v1/fs/read"):
+            return {"text": json.dumps({
+                "schema": 1, "session_id": "s1", "seq": 7,
+                "event": "hook.stop", "state": "done",
+                "ts": time.time(), "agent": "Claude Code",
+                "workspace": "proj", "summary": "",
+            })}
+        return super().request(method, path, body=body, timeout=timeout)
+
+
+def test_tick_records_notified_at_and_does_not_repeat(monkeypatch, tmp_path):
+    """真实 store 走一遍：提醒后写 notified_at，同一 seq 再拉不重复打扰。"""
+    engine = create_engine(f"sqlite:///{tmp_path / 'watch.db'}")
+    DeviceStatus.__table__.create(bind=engine)
+    monkeypatch.setattr(status_watcher.status_store, "SessionLocal",
+                        sessionmaker(bind=engine))
+
+    watcher = status_watcher.StatusWatcher()
+    _patch_common(monkeypatch, watcher, [_device()], _FreshClient,
+                  cfg={"desktop": True, "enabled": False})
+    sent = []
+    monkeypatch.setattr(
+        status_watcher.win_toast, "show",
+        lambda title, message: (sent.append((title, message)) or True))
+
+    watcher._tick()
+    watcher._tick()
+
+    assert len(sent) == 1
+    assert "任务完成" in sent[0][1]
+    session = sessionmaker(bind=engine)()
+    try:
+        row = session.query(DeviceStatus).one()
+        assert row.seq == 7
+        assert (row.notified_seq or 0) == 7
+        assert float(row.notified_at or 0) > 0
+    finally:
+        session.close()
+
+
+def test_tick_old_first_status_is_stored_without_notify(monkeypatch, tmp_path):
+    """首次拉到的旧状态（如对端积压的 hook.stop）只入库、不弹提醒。"""
+    engine = create_engine(f"sqlite:///{tmp_path / 'watch-old.db'}")
+    DeviceStatus.__table__.create(bind=engine)
+    monkeypatch.setattr(status_watcher.status_store, "SessionLocal",
+                        sessionmaker(bind=engine))
+
+    watcher = status_watcher.StatusWatcher()
+    _patch_common(monkeypatch, watcher, [_device()], _Client,
+                  cfg={"desktop": True, "enabled": False})
+    sent = []
+    monkeypatch.setattr(
+        status_watcher.win_toast, "show",
+        lambda title, message: (sent.append(title) or True))
+
+    watcher._tick()
+
+    assert sent == []
+    session = sessionmaker(bind=engine)()
+    try:
+        row = session.query(DeviceStatus).one()
+        assert row.event == "hook.stop"
+        assert (row.notified_seq or 0) == 0
+        assert float(row.notified_at or 0) == 0
+    finally:
+        session.close()

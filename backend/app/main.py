@@ -137,6 +137,21 @@ def create_app() -> FastAPI:
             status_watcher.stop()
         except Exception:  # noqa: BLE001
             pass
+        try:
+            # 跨网远控 sidecar（惰性单例；未使用时为 None）
+            from .devices import remote as remote_service
+
+            if remote_service.service is not None:
+                remote_service.service.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            # 本机被控端（跨网远控 host；惰性单例，未启用时零成本）
+            from .devices import host as host_module
+
+            host_module.stop_for_exit()
+        except Exception:  # noqa: BLE001
+            pass
 
     atexit.register(_stop_device_runtime)
 

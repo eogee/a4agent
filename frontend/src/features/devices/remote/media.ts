@@ -1,0 +1,141 @@
+// 远程桌面的纯逻辑：媒体包头解析、Annex-B SPS、显示几何与输入映射。
+// 媒体包格式见 Airhand crates/airhand-proto/src/media.rs（24 字节头 + 可选扩展 + 码流）。
+
+export interface VideoPacket {
+  kind: 1;
+  key: boolean;
+  codec: string; // h264 / h265 / av1 / 未知编号
+  stream: number;
+  seq: number;
+  width: number;
+  height: number;
+  captureUs: number;
+  payload: Uint8Array;
+}
+
+export interface CursorPacket {
+  kind: 2;
+  visible: boolean;
+  inFrame: boolean;
+  hasShape: boolean;
+  cachedShape: boolean;
+  slot: number;
+  width: number;
+  height: number;
+  hotX: number;
+  hotY: number;
+  rgba?: Uint8Array;
+}
+
+export type MediaPacket = VideoPacket | CursorPacket;
+
+const CODECS: Record<number, string> = { 0: "h264", 1: "h265", 2: "av1" };
+
+/** 解析一个媒体包（交到界面的格式：头 + 负载，无长度前缀）。无效返回 null。 */
+export function parseMediaPacket(packet: Uint8Array): MediaPacket | null {
+  if (packet.length < 24) return null;
+  const headerLen = packet[3];
+  if (headerLen < 24 || headerLen > packet.length) return null;
+  const kind = packet[0];
+  const flags = packet[1];
+  const payload = packet.subarray(headerLen);
+  const u32 = (i: number) => packet[i] | (packet[i + 1] << 8) | (packet[i + 2] << 16) | (packet[i + 3] << 24);
+  const u16 = (i: number) => packet[i] | (packet[i + 1] << 8);
+  const u64 = (i: number) =>
+    u32(i) + u32(i + 4) * 0x100000000;
+  if (kind === 1) {
+    return {
+      kind: 1,
+      key: (flags & 1) !== 0,
+      codec: CODECS[packet[2]] ?? `codec-${packet[2]}`,
+      stream: packet[12],
+      seq: u32(4) >>> 0,
+      width: u16(8),
+      height: u16(10),
+      captureUs: u64(16),
+      payload,
+    };
+  }
+  if (kind === 2) {
+    const hasShape = (flags & 2) !== 0;
+    return {
+      kind: 2,
+      visible: (flags & 1) !== 0,
+      inFrame: (flags & 8) !== 0,
+      hasShape,
+      cachedShape: (flags & 4) !== 0,
+      slot: packet[2],
+      width: u16(8),
+      height: u16(10),
+      hotX: u16(12),
+      hotY: u16(14),
+      rgba: hasShape ? payload : undefined,
+    };
+  }
+  return null;
+}
+
+/** 在 Annex-B 里找第一个 NAL（needle 判定 NAL 头），返回 NAL 本体（含头字节） */
+export function findNal(data: Uint8Array, test: (header: number) => boolean): Uint8Array | null {
+  for (let i = 0; i + 3 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
+      const header = data[i + 3];
+      if (test(header)) return data.subarray(i + 3);
+      i += 2;
+    }
+  }
+  return null;
+}
+
+/** WebCodecs 的 codec 字符串：H.264 从 SPS 读 profile/constraint/level，其余用够高的固定档 */
+export function codecString(codec: string, keyframe: Uint8Array): string | null {
+  const hex2 = (v: number) => v.toString(16).padStart(2, "0");
+  switch (codec) {
+    case "h264": {
+      const sps = findNal(keyframe, (h) => (h & 0x1f) === 7);
+      if (sps && sps.length >= 4) {
+        return `avc1.${hex2(sps[1])}${hex2(sps[2])}${hex2(sps[3])}`;
+      }
+      return "avc1.640033";
+    }
+    case "h265":
+      return "hvc1.1.6.L153.B0";
+    case "av1":
+      return "av01.0.13M.08";
+    default:
+      return null;
+  }
+}
+
+export interface Rect {
+  width: number;
+  height: number;
+}
+
+/** 指针位置换算成归一化坐标（0..1，相对显示区域） */
+export function normalizePoint(clientX: number, clientY: number, rect: Rect, origin: { x: number; y: number }): { x: number; y: number } {
+  const x = (clientX - origin.x) / Math.max(1, rect.width);
+  const y = (clientY - origin.y) / Math.max(1, rect.height);
+  return {
+    x: Math.min(1, Math.max(0, x)),
+    y: Math.min(1, Math.max(0, y)),
+  };
+}
+
+/** 鼠标按键编号 → Airhand 的按钮名 */
+export function buttonName(button: number): string | null {
+  switch (button) {
+    case 0:
+      return "left";
+    case 1:
+      return "middle";
+    case 2:
+      return "right";
+    case 3:
+      return "back";
+    case 4:
+      return "forward";
+    default:
+      return null;
+  }
+}
