@@ -25,17 +25,17 @@ Qoder is an agentic workbench for AI coding. Register Qoder through EOGEE's amba
 
 ## Overview
 
-**Anything For Agent, a multi-tool AI coding console**: unified skill and MCP management for Claude Code, Codex, DeepSeek Harness, Pi, Qoder, OpenCode and more; one-click provider switching for Claude Code and Codex; built-in llama.cpp local inference; and multi-tool headless task dispatch (scheduled and recurring tasks with skill injection), phone/desktop notifications, and device networking built for agents.
+**Anything For Agent, a multi-tool AI coding console**: unified skill and MCP management for Claude Code, Codex, DeepSeek Harness, Pi, Qoder, OpenCode and more; one-click provider switching for Claude Code and Codex; built-in llama.cpp / Strata dual-engine local inference; multi-tool headless task dispatch (scheduled and recurring tasks with skill injection), phone/desktop notifications, and device networking built for agents — and this machine can itself be remote-controlled across networks (Airhand encrypted channel, shipped with the installer).
 
 | Capability | Description |
 |---|---|
 | **Skill Management** | Auto-discovery of global/project-level skills on all supported tools, aggregation badges, cross-tool migration, recycle-bin restore, one-click sync of a project's skills to every missing tool |
 | **MCP Management** | Auto-discovery and **one-click install** of MCP servers on all supported tools, cross-tool migration (validated by a transport capability matrix), snapshot recycle bin, automatic/custom **descriptions**; secrets are masked/encrypted throughout |
 | **API Switching** | One-click provider / model / API-key switching for Claude Code and Codex, with automatic backup, atomic writes, and DPAPI-encrypted key storage |
-| **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment |
+| **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment; built-in llama.cpp / Strata dual-engine switch (Strata uses the official signed update feed with upgrade / rollback / dry-run) |
 | **Task Dispatch** | Run any of the supported tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported |
 | **Notifications** | Two independent channels — phone push (ntfy) and desktop toasts — with remote answering of agent questions and permission approval from your phone |
-| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces |
+| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces. This machine can also enable its built-in host so others can control it across networks (Airhand encrypted channel) |
 | **Interface language** | Switch the UI between Chinese and English from the `中 / EN` control at the bottom of the sidebar; the choice is persisted locally and defaults to your system language on first launch |
 
 ---
@@ -54,7 +54,7 @@ The installer is **per-user (no UAC)**: double-click and follow the wizard into 
 
 ### Running & the Interface
 
-After installation, start a4agent from the **Start menu** or the **desktop shortcut**. The left sidebar holds eight sections: **Configurations** (API switching, Claude Code & Codex only), **Providers**, **Skills**, **MCP**, **Local Models** (llama.cpp inference console), **Tasks** (headless agent tasks), **Notifications** (phone push + desktop toasts), and **Device Networking** (cross-device control). Switch the UI language from the `中 / EN` control at the bottom of the sidebar.
+After installation, start a4agent from the **Start menu** or the **desktop shortcut**. The left sidebar holds eight sections: **Configurations** (API switching, Claude Code & Codex only), **Providers**, **Skills**, **MCP**, **Local Models** (llama.cpp / Strata dual-engine inference console), **Tasks** (headless agent tasks), **Notifications** (phone push + desktop toasts), and **Device Networking** (cross-device control). Switch the UI language from the `中 / EN` control at the bottom of the sidebar.
 
 ### Data & Privacy
 
