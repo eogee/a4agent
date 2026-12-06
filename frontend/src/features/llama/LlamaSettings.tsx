@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { useI18n } from "@/i18n";
 import { apiSend } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -219,28 +220,14 @@ export function LlamaSettings({
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1 sm:col-span-2">
           <span className="text-sm font-medium">{t("监听地址")}</span>
-          <div className="flex flex-wrap gap-4">
-            <label className="inline-flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="llama-host"
-                className="size-4 accent-success"
-                checked={draft.host === "127.0.0.1"}
-                onChange={() => setDraft((current) => ({ ...current, host: "127.0.0.1" }))}
-              />
-              {t("仅本机 127.0.0.1")}
-            </label>
-            <label className="inline-flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="llama-host"
-                className="size-4 accent-success"
-                checked={draft.host === "0.0.0.0"}
-                onChange={() => setDraft((current) => ({ ...current, host: "0.0.0.0" }))}
-              />
-              {t("局域网开放 0.0.0.0")}
-            </label>
-          </div>
+          <SegmentedControl
+            value={draft.host}
+            options={[
+              { value: "127.0.0.1", label: t("仅本机 127.0.0.1") },
+              { value: "0.0.0.0", label: t("局域网开放 0.0.0.0") },
+            ]}
+            onChange={(host) => setDraft((current) => ({ ...current, host }))}
+          />
         </div>
 
         <div className="space-y-1">

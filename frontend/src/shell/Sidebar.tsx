@@ -10,46 +10,24 @@ import { useUpdater } from "@/features/update/UpdateProvider";
 import { useI18n } from "@/i18n";
 import { openExternal } from "@/lib/external";
 import { cn } from "@/lib/utils";
+import { SegmentedControl } from "@/components/SegmentedControl";
 
 function LangSeg() {
   const { lang, setLang } = useI18n();
   return (
-    <div
-      data-i18n-skip
-      className="flex items-center rounded-md border border-border p-0.5"
-    >
-      <button
-        type="button"
-        aria-pressed={lang === "zh"}
-        className={cn(
-          "h-5 rounded px-1.5 text-[11px] transition-colors",
-          lang === "zh"
-            ? "bg-accent font-medium text-accent-foreground"
-            : "text-muted-foreground hover:bg-muted",
-        )}
-        onClick={() => {
-          setLang("zh");
+    <div data-i18n-skip>
+      <SegmentedControl
+        size="xs"
+        value={lang}
+        options={[
+          { value: "zh", label: "中" },
+          { value: "en", label: "EN" },
+        ]}
+        onChange={(next) => {
+          setLang(next);
           toast.dismiss();
         }}
-      >
-        中
-      </button>
-      <button
-        type="button"
-        aria-pressed={lang === "en"}
-        className={cn(
-          "h-5 rounded px-1.5 text-[11px] transition-colors",
-          lang === "en"
-            ? "bg-accent font-medium text-accent-foreground"
-            : "text-muted-foreground hover:bg-muted",
-        )}
-        onClick={() => {
-          setLang("en");
-          toast.dismiss();
-        }}
-      >
-        EN
-      </button>
+      />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,6 +42,27 @@ const TIMEOUT_LABELS: Record<number, string> = {
 
 function middleEllipsis(path: string): string {
   return path.length > 30 ? `${path.slice(0, 14)}…${path.slice(-12)}` : path;
+}
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 }
 
 function QrBox({ text }: { text: string }) {
@@ -85,6 +108,11 @@ export function PhonePage() {
       timeout: cfg.events?.timeout !== false,
       cancelled: cfg.events?.cancelled === true,
     });
+  };
+
+  const copyTopic = async () => {
+    const value = topic.trim();
+    if (value && (await copyText(value))) toast(t("已复制"), { duration: 1200 });
   };
 
   const load = async () => {
@@ -267,6 +295,18 @@ export function PhonePage() {
                   <label className="font-medium" htmlFor="phone-topic">话题</label>
                   <div className="flex gap-2">
                     <Input id="phone-topic" value={topic} onChange={(e) => setTopic(e.target.value)} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-8 shrink-0"
+                      aria-label={t("复制")}
+                      title={t("复制")}
+                      disabled={!topic.trim()}
+                      onClick={() => void copyTopic()}
+                    >
+                      <Copy aria-hidden />
+                    </Button>
                     <Button type="button" variant="outline" onClick={() => setTopicConfirm(true)}>
                       {t("换一个")}
                     </Button>
@@ -343,24 +383,15 @@ export function PhonePage() {
               <div className="mt-3 space-y-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-sm font-medium">{t("交互模式")}</span>
-                  <div className="flex w-fit items-center rounded-md border border-border p-0.5">
-                    <button
-                      type="button"
-                      aria-pressed={hook.mode === "home"}
-                      className={hook.mode === "home" ? "h-6 rounded bg-accent px-2.5 text-xs font-medium text-accent-foreground" : "h-6 rounded px-2.5 text-xs text-muted-foreground hover:bg-muted"}
-                      onClick={() => void changeMode("home")}
-                    >
-                      {t("终端优先")}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={hook.mode === "out"}
-                      className={hook.mode === "out" ? "h-6 rounded bg-accent px-2.5 text-xs font-medium text-accent-foreground" : "h-6 rounded px-2.5 text-xs text-muted-foreground hover:bg-muted"}
-                      onClick={() => void changeMode("out")}
-                    >
-                      {t("外出 · 手机优先")}
-                    </button>
-                  </div>
+                  <SegmentedControl
+                    value={hook.mode}
+                    size="sm"
+                    options={[
+                      { value: "home", label: t("终端优先") },
+                      { value: "out", label: t("外出 · 手机优先") },
+                    ]}
+                    onChange={(mode) => void changeMode(mode)}
+                  />
                   <span className="text-sm font-medium">{t("作答等待")}</span>
                   <Select
                     value={String(hook.timeout)}

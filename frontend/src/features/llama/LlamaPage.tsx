@@ -17,6 +17,8 @@ import { formatBytes } from "@/features/update/logic";
 import { cn } from "@/lib/utils";
 import { LlamaSettings } from "./LlamaSettings";
 import { LlamaWizard } from "./LlamaWizard";
+import { StrataView } from "@/features/strata/StrataView";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import type {
   ConnectInfo,
   EnginePack,
@@ -87,6 +89,12 @@ export function LlamaPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [engine, setEngine] = useState<"llama" | "strata">("llama");
+  const [strataStatus, setStrataStatus] = useState<{
+    state: string;
+    model_name?: string;
+    port?: number;
+  } | null>(null);
   const [dirInput, setDirInput] = useState("");
   const [integrateOpen, setIntegrateOpen] = useState(false);
   const [integrateClaude, setIntegrateClaude] = useState(true);
@@ -155,6 +163,25 @@ export function LlamaPage() {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
+
+  useEffect(() => {
+    if (engine !== "strata") return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const data = await apiGet<{ state: string; model_name?: string; port?: number }>("/strata/status");
+        if (!cancelled) setStrataStatus(data);
+      } catch {
+        /* 摘要轮询失败静默 */
+      }
+    };
+    void tick();
+    const timer = setInterval(tick, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [engine]);
 
   const start = async () => {
     try {
@@ -273,6 +300,13 @@ export function LlamaPage() {
   const state = status?.state ?? "stopped";
   const canStart = state !== "running" && state !== "starting";
   const canStop = state === "running" || state === "starting";
+  const activeSummary = engine === "strata"
+    ? strataStatus
+      ? { state: strataStatus.state, model: strataStatus.model_name || "", port: strataStatus.port }
+      : null
+    : status
+      ? { state: status.state, model: status.default_model_name || "", port: status.port }
+      : null;
   const download = status?.download_progress;
   const downloadPercent = download?.total_bytes
     ? Math.min(100, Math.round((download.received_bytes / download.total_bytes) * 100))
@@ -280,6 +314,43 @@ export function LlamaPage() {
 
   return (
     <div className="space-y-4">
+      <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 shadow-sm">
+        <SegmentedControl
+          kind="tabs"
+          size="md"
+          ariaLabel={t("推理引擎")}
+          value={engine}
+          options={[
+            { value: "llama", label: "llama.cpp" },
+            { value: "strata", label: "Strata" },
+          ]}
+          onChange={setEngine}
+        />
+        {activeSummary && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  activeSummary.state === "running" && "bg-success",
+                  activeSummary.state === "starting" && "bg-warning",
+                  activeSummary.state === "failed" && "bg-destructive",
+                  activeSummary.state !== "running" && activeSummary.state !== "starting"
+                    && activeSummary.state !== "failed" && "bg-muted-foreground/50",
+                )}
+                aria-hidden
+              />
+              {stateText(activeSummary.state, t)}
+            </span>
+            <span className="text-sm font-medium text-foreground">
+              {activeSummary.model || t("未设置模型")}
+            </span>
+            <span>{fmt("端口 {0}", activeSummary.port ?? "—")}</span>
+          </div>
+        )}
+      </section>
+      {engine === "strata" ? <StrataView /> : (
+      <>
       {status && !status.wizard_done && (
         <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
           <h2 className="text-sm font-semibold">{t("本地大模型推理控制台")}</h2>
@@ -577,6 +648,8 @@ export function LlamaPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>
+      )}
     </div>
   );
 }

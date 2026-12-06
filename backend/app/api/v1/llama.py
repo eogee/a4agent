@@ -9,8 +9,10 @@ from ... import config_manager, crud
 from ...crypto import decrypt_text, encrypt_text
 from ...database import get_db
 from ...llama import catalog
+from ...llama import downloader as llama_downloader
 from ...llama import gpu as llama_gpu
 from ...llama import runtime as rt
+from ...llama import update_check
 from ...models import Configuration, Provider
 
 router = APIRouter(prefix="/llama")
@@ -93,6 +95,98 @@ def engine_switch(body: dict):
     if not result.get("ok"):
         raise HTTPException(409, result.get("error", "切换失败"))
     return result
+
+
+# ───────────────────────── 引擎版本发现与升级 ─────────────────────────
+
+@router.get("/engine/update-check")
+def engine_update_check(force: bool = False):
+    """查 GitHub latest release：当前/最新版本 + 各后端包可升级资产。
+
+    无网/限流时静默降级（error 非空、其余字段保持默认），不抛异常。
+    """
+    return update_check.check(force=force)
+
+
+def _upgrade_target(pack) -> Path:
+    """升级作用目录：当前引擎后端与该包一致时原地升级，否则用该包的标准目录。"""
+    r = rt.runtime()
+    current = r.locate_engine()
+    if current and catalog.detect_backend(current) == catalog.pack_backend(pack):
+        return Path(current)
+    return r.engine_dir_for(pack)
+
+
+def _update_done_logger(tag: str, target: Path):
+    """升级/回滚结束回调（后台线程内）：只写日志面板，不改配置指针。"""
+    r = rt.runtime()
+
+    def callback(error: str) -> None:
+        if error:
+            r.logs.append(f"[升级] 未切换：{error}（现有引擎保持不变）")
+        else:
+            r.logs.append(f"[升级] 引擎已升级到 {tag}: {target}")
+    return callback
+
+
+@router.post("/engine/upgrade")
+def engine_upgrade(body: dict):
+    """确认升级到最新版本：运行中先停服务，再后台下载→试运行→保留上一代换入。"""
+    pack = catalog.find(body.get("pack_id"))
+    if not pack:
+        raise HTTPException(409, f"未知引擎包: {body.get('pack_id')}")
+    try:
+        info = update_check.resolve(pack.pack_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:
+        raise HTTPException(409, update_check.error_text(e))
+
+    r = rt.runtime()
+    if r.downloader.progress()["running"]:
+        raise HTTPException(409, "已有引擎下载/升级任务在进行中")
+    target = _upgrade_target(pack)
+    if not llama_downloader.is_engine_present(target):
+        raise HTTPException(409, "当前后端尚未安装引擎，请先在向导中下载引擎包")
+    if r.engine.state == "running":
+        r.engine.stop()
+    tag = info["tag"]
+    result = r.downloader.install_update(
+        pack, info["zips"], target, tag,
+        on_done=_update_done_logger(tag, target))
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "无法开始升级"))
+    return {"ok": True, "tag": tag, "engine_dir": str(target)}
+
+
+@router.post("/engine/rollback")
+def engine_rollback():
+    """回滚到上一代引擎：运行中先停服务，备份换回并试运行通过才算成功。"""
+    r = rt.runtime()
+    if r.downloader.progress()["running"]:
+        raise HTTPException(409, "已有引擎下载/升级任务在进行中")
+    found = r.locate_engine()
+    target = Path(found) if found else r.engine_dir()
+    if not llama_downloader.has_backup(target):
+        raise HTTPException(409, "没有可回滚的上一代引擎备份")
+    if r.engine.state == "running":
+        r.engine.stop()
+    result = r.downloader.start_rollback(
+        target, on_done=_rollback_done_logger(target))
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "无法开始回滚"))
+    return {"ok": True, "engine_dir": str(target)}
+
+
+def _rollback_done_logger(target: Path):
+    r = rt.runtime()
+
+    def callback(error: str) -> None:
+        if error:
+            r.logs.append(f"[回滚] 失败：{error}（现有引擎保持不变）")
+        else:
+            r.logs.append(f"[回滚] 已切回上一代引擎: {target}")
+    return callback
 
 
 # ───────────────────────── 硬件检测 ─────────────────────────

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -161,23 +162,15 @@ export function McpInstallDialog({
         </DialogHeader>
         <OverlayScrollbar className="max-h-[60vh]" scrollClassName="pr-1">
           <div className="space-y-3">
-            <div className="flex w-fit items-center rounded-md border border-border p-0.5">
-              {(["form", "json"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={mode === value}
-                  onClick={() => setMode(value)}
-                  className={
-                    mode === value
-                      ? "h-6 rounded bg-accent px-2.5 text-xs font-medium text-accent-foreground"
-                      : "h-6 rounded px-2.5 text-xs text-muted-foreground hover:bg-muted"
-                  }
-                >
-                  {value === "form" ? t("表单填写") : t("粘贴 JSON")}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              value={mode}
+              size="sm"
+              options={[
+                { value: "form", label: t("表单填写") },
+                { value: "json", label: t("粘贴 JSON") },
+              ]}
+              onChange={setMode}
+            />
 
             <div className="space-y-1.5">
               <span className="text-sm font-medium">{t("安装到")}</span>

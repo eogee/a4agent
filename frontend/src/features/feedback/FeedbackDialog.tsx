@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -149,24 +150,15 @@ export function FeedbackDialog({
 
         <OverlayScrollbar className="max-h-[60vh]" scrollClassName="pr-1">
           <div className="space-y-3">
-            <div className="flex w-fit items-center rounded-md border border-border p-0.5">
-              {(["bug", "feature"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={kind === value}
-                  className={cn(
-                    "h-7 rounded px-3 text-sm transition-colors",
-                    kind === value
-                      ? "bg-accent font-medium text-accent-foreground"
-                      : "text-muted-foreground hover:bg-muted",
-                  )}
-                  onClick={() => setKind(value)}
-                >
-                  {value === "bug" ? t("Bug 报告") : t("功能需求")}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              value={kind}
+              size="md"
+              options={[
+                { value: "bug", label: t("Bug 报告") },
+                { value: "feature", label: t("功能需求") },
+              ]}
+              onChange={setKind}
+            />
 
             <Textarea
               rows={5}

@@ -214,9 +214,28 @@ class LlamaRuntime:
 
     # ───────────────────────── 服务控制 ─────────────────────────
 
+    @staticmethod
+    def _strata_busy() -> str:
+        """Strata 控制台运行中时返回其状态，否则空串（本地推理服务互斥）。
+
+        懒加载导入：strata 模块缺失或异常时不影响 llama 控制台本身。
+        """
+        try:
+            from ..strata.runtime import runtime as strata_runtime
+            state = str(strata_runtime().status().get("state") or "")
+            if state in ("starting", "running"):
+                return state
+        except Exception:
+            pass
+        return ""
+
     def start(self) -> dict:
         if self.downloader.progress()["running"]:
             return {"ok": False, "error": "引擎正在下载中，请等待完成"}
+        busy = self._strata_busy()
+        if busy:
+            self.engine.mark_failed("Strata 服务正在运行，请先停止后再启动 llama.cpp")
+            return {"ok": False, "error": "Strata 服务正在运行，请先停止后再启动 llama.cpp"}
         self.adopt_engine()
         self._log_backend_hint()
         cfg = self.cfg

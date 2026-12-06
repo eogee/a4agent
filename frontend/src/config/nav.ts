@@ -66,7 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         id: "llama",
         label: "本地模型",
-        description: "llama.cpp 推理控制台",
+        description: "本地推理控制台（llama.cpp / Strata）",
         wf: "WF3",
         icon: Cpu,
       },

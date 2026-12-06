@@ -9,8 +9,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import models  # noqa: F401  # 注册模型建表
 from .api.v1 import (configs, desktop, devices, feedback, fs, llama, loops,
-                     mcp, phone, providers, removal, skills, switch, tasks,
-                     update)
+                     mcp, phone, providers, removal, skills, strata, switch,
+                     tasks, update)
 from .database import Base, engine, ensure_schema
 from .logging_config import setup_logging
 from .phone import notifier
@@ -62,6 +62,7 @@ def create_app() -> FastAPI:
     app.include_router(update.router, prefix="/api/v1", tags=["update"])
     app.include_router(feedback.router, prefix="/api/v1", tags=["feedback"])
     app.include_router(llama.router, prefix="/api/v1", tags=["llama"])
+    app.include_router(strata.router, prefix="/api/v1", tags=["strata"])
     app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
     app.include_router(loops.router, prefix="/api/v1", tags=["loops"])
     app.include_router(removal.router, prefix="/api/v1", tags=["removal"])
