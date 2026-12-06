@@ -26,6 +26,6 @@ Quality — full backend suite of **1007** tests green; frontend TypeScript chec
 
 ## 校验 / Checksum
 
-SHA256：`（构建后回填）`
+SHA256：`8B49262ABFF5609211C8F5897DC5A5A77F741B83601087365DFC51AC61168DF3`
 
 ---
