@@ -496,6 +496,7 @@ class StrataRuntime:
             "component_root": self.cfg.component_root,
             "update": {
                 "feed_url": self.cfg.update.feed_url,
+                "proxy": self.cfg.update.proxy,
                 "last_check_at": self.cfg.update.last_check_at,
                 "latest": self.cfg.update.latest,
             },
@@ -556,6 +557,9 @@ class StrataRuntime:
             self.cfg.managed = m
         if data.get("component_root") is not None:
             self.cfg.component_root = str(data["component_root"])
+        upd = data.get("update") or {}
+        if "proxy" in upd and upd["proxy"] is not None:
+            self.cfg.update.proxy = str(upd["proxy"]).strip()
         run = data.get("run") or {}
         if "auto_restart_on_crash" in run:
             self.cfg.run.auto_restart_on_crash = bool(run["auto_restart_on_crash"])

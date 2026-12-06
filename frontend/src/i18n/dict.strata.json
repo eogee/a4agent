@@ -1,5 +1,7 @@
 {
   "dict": {
+    "网络代理（更新/下载）": "Network proxy (updates/downloads)",
+    "留空=自动（环境变量或 Windows 系统代理）；例如 http://127.0.0.1:7897": "Leave empty to auto-detect (environment variables or the Windows system proxy); e.g. http://127.0.0.1:7897",
     "托管参数": "Managed parameters",
     "自定义配置文件": "Custom config file",
     "由 a4agent 按以上参数生成并托管运行配置，无需手选 JSON 文件。": "a4agent generates and manages the run config from these parameters; no JSON file picking is needed.",

@@ -12,6 +12,8 @@ import urllib.request
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import net
+
 FEED_TIMEOUT = 15
 USER_AGENT = "a4agent"
 
@@ -26,23 +28,23 @@ class FeedError(Exception):
     """feed 不可信、过期、降级或无法读取。"""
 
 
-def _open(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    return urllib.request.urlopen(req, timeout=FEED_TIMEOUT)
+def _open(url: str, proxy: str = ""):
+    return net.open_url(url, FEED_TIMEOUT, proxy=proxy,
+                        headers={"User-Agent": USER_AGENT})
 
 
-def read_bytes(url: str) -> bytes:
+def read_bytes(url: str, proxy: str = "") -> bytes:
     try:
-        with _open(url) as resp:
+        with _open(url, proxy) as resp:
             return resp.read()
     except OSError as e:
         raise FeedError(f"无法读取更新源：{e}") from None
 
 
-def fetch(url: str) -> tuple[bytes, bytes]:
+def fetch(url: str, proxy: str = "") -> tuple[bytes, bytes]:
     """返回 (feed 原始字节, 签名文件原始字节)。"""
-    payload = read_bytes(url)
-    signature = read_bytes(url + ".sig")
+    payload = read_bytes(url, proxy)
+    signature = read_bytes(url + ".sig", proxy)
     return payload, signature
 
 
@@ -101,8 +103,8 @@ def check_guards(feed: dict, last_sequence: int | None = None) -> None:
 
 
 def load(url: str, last_sequence: int | None = None,
-         trusted: dict | None = None) -> dict:
-    payload, sig = fetch(url)
+         trusted: dict | None = None, proxy: str = "") -> dict:
+    payload, sig = fetch(url, proxy)
     key_id = verify_signature(payload, sig, trusted)
     feed = parse(payload)
     check_guards(feed, last_sequence)

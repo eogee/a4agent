@@ -110,7 +110,8 @@ class Updater:
                     "can_update": available, "from_cache": True}
         try:
             data = feed.load(cfg.update.feed_url,
-                            last_sequence=cfg.update.last_sequence or 0)
+                             last_sequence=cfg.update.last_sequence or 0,
+                             proxy=str(cfg.update.proxy or ""))
         except feed.FeedError as e:
             return {**base, "error": str(e),
                     "block_reason": "更新源不可用，请稍后重试"}
@@ -200,6 +201,7 @@ class Updater:
 
     def _apply(self) -> None:
         cfg = self.rt.cfg
+        self.dler.proxy = str(cfg.update.proxy or "")
         self._stop_service()
         info = self.check(force=True)
         if info.get("error"):
@@ -268,12 +270,36 @@ class Updater:
 
     # ───────────────────────── 试启动门 ─────────────────────────
 
+    def _trial_doc(self) -> tuple[dict | None, str]:
+        """试启动用的运行配置：托管模式按参数生成，文件模式读文件。
+        返回 (doc, "") 可用；(None, 原因) 表示未配置完整，调用方跳过试启动。"""
+        cfg = self.rt.cfg
+        if cfg.mode == "managed":
+            check = runtime_mod.validate_managed(cfg)
+            if check["ok"]:
+                return runtime_mod.managed_run_doc(cfg), ""
+            return None, "运行配置不完整：" + "；".join(check["missing"])
+        path = str(cfg.run_config_path or "").strip()
+        if not path:
+            return None, "尚未配置模型运行配置"
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            return None, f"运行配置无法读取：{e}"
+        check = runtime_mod.validate_doc(data)
+        if not check["ok"]:
+            return None, "运行配置不完整：" + "；".join(check["missing"])
+        return data, ""
+
     def _test_start(self, control_dir: Path, engine_dir: Path) -> None:
-        run_cfg = self.rt.cfg.run_config_path
+        doc, reason = self._trial_doc()
+        if doc is None:
+            self._report(detail=f"已跳过试启动（{reason}），直接切换")
+            return
         log = Path(get_data_dir()) / "logs" / "strata-trial-engine.log"
         log.parent.mkdir(parents=True, exist_ok=True)
-        effective = runtime_mod.build_effective_config(
-            run_cfg, control_dir, engine_dir, log)
+        effective = runtime_mod.build_effective_from_doc(
+            doc, engine_dir, log)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]

@@ -88,6 +88,7 @@ export interface StrataUpdateCheck {
 
 export interface StrataUpdateConfig {
   feed_url: string;
+  proxy: string;
   last_check_at: string;
   latest: StrataUpdateCheck["latest"];
 }
@@ -127,6 +128,7 @@ export interface StrataConfigSavePayload {
   mode: "managed" | "file";
   managed?: Partial<StrataManagedConfig>;
   run_config_path?: string;
+  update?: { proxy?: string };
   run: { auto_restart_on_crash: boolean };
 }
 

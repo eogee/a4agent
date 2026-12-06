@@ -110,7 +110,8 @@ def test_load_verifies_and_parses(monkeypatch):
     priv, pub = _keypair()
     monkeypatch.setattr(feed, "TRUSTED_KEYS", {"k": pub})
     payload = json.dumps(_feed_doc()).encode()
-    monkeypatch.setattr(feed, "fetch", lambda url: (payload, _sig(priv, "k", payload)))
+    monkeypatch.setattr(feed, "fetch",
+                        lambda url, proxy="": (payload, _sig(priv, "k", payload)))
     doc = feed.load("http://x/strata-feed.json", last_sequence=100)
     assert doc["sequence"] == 149
     assert doc["_key_id"] == "k"

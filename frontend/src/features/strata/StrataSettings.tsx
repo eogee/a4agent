@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { useI18n } from "@/i18n";
@@ -35,6 +36,7 @@ interface Draft {
   host: string;
   run_config_path: string;
   auto_restart_on_crash: boolean;
+  proxy: string;
   managed: StrataManagedConfig;
 }
 
@@ -45,6 +47,7 @@ function initialDraft(config: StrataConfig): Draft {
     host: config.host,
     run_config_path: config.run_config_path,
     auto_restart_on_crash: config.run.auto_restart_on_crash,
+    proxy: config.update?.proxy ?? "",
     managed: { ...config.managed },
   };
 }
@@ -140,6 +143,7 @@ export function StrataSettings({
         managed: draft.mode === "managed" ? draft.managed : undefined,
         run_config_path:
           draft.mode === "file" ? draft.run_config_path.trim() : undefined,
+        update: { proxy: draft.proxy.trim() },
         run: { auto_restart_on_crash: draft.auto_restart_on_crash },
       });
       toast(t("设置已保存"), { duration: 1800 });
@@ -216,6 +220,17 @@ export function StrataSettings({
             aria-label={t("服务异常退出后自动重启")}
           />
           {t("服务异常退出后自动重启")}
+        </label>
+
+        <label className="space-y-1 sm:col-span-2 lg:col-span-3">
+          <span className="text-sm font-medium">{t("网络代理（更新/下载）")}</span>
+          <Input
+            value={draft.proxy}
+            placeholder={t("留空=自动（环境变量或 Windows 系统代理）；例如 http://127.0.0.1:7897")}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, proxy: event.target.value }))
+            }
+          />
         </label>
       </div>
 
@@ -317,17 +332,17 @@ export function StrataSettings({
                   onChange={(event) => patchManaged({ max_context: Number(event.target.value) })}
                 />
               </label>
-              <div className="space-y-1">
+              <label className="space-y-1">
                 <span className="text-sm">{t("KV 精度")}</span>
-                <SegmentedControl
+                <Select
                   value={draft.managed.kv}
+                  onChange={(kv) => patchManaged({ kv })}
                   options={[
                     { value: "fp16", label: "fp16" },
                     { value: "int8", label: "int8" },
                   ]}
-                  onChange={(kv) => patchManaged({ kv })}
                 />
-              </div>
+              </label>
               <label className="space-y-1">
                 <span className="text-sm">{t("投机解码步数")}</span>
                 <Input

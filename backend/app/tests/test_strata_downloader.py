@@ -22,7 +22,8 @@ class _Resp:
 
 def test_download_sha_ok_and_mismatch(monkeypatch):
     data = b"hello-strata"
-    monkeypatch.setattr(downloader, "_open", lambda url: _Resp(data))
+    monkeypatch.setattr(downloader, "_open",
+                        lambda url, proxy="": _Resp(data))
     dl = downloader.Downloader()
     import tempfile
     from pathlib import Path
@@ -56,7 +57,8 @@ def test_extract_zip_rejects_traversal(tmp_path):
 
 def test_downloader_task_lifecycle(monkeypatch):
     data = b"abc"
-    monkeypatch.setattr(downloader, "_open", lambda url: _Resp(data))
+    monkeypatch.setattr(downloader, "_open",
+                        lambda url, proxy="": _Resp(data))
     dl = downloader.Downloader()
     import tempfile
     from pathlib import Path

@@ -25,6 +25,7 @@ _lock = threading.Lock()
 @dataclass
 class UpdateSettings:
     feed_url: str = DEFAULT_FEED_URL
+    proxy: str = ""  # 空 = 自动（环境变量或 Windows 系统代理）
     last_check_at: str = ""
     last_sequence: int = 0
     latest: dict | None = None  # 最近一次 check 的选中包（control/engine 条目）
@@ -102,7 +103,8 @@ def load_config() -> StrataConfig:
     if isinstance(data.get("managed"), dict):
         cfg.managed = {**DEFAULT_MANAGED, **data["managed"]}
     upd = data.get("update") or {}
-    for key in ("feed_url", "last_check_at", "last_sequence", "latest"):
+    for key in ("feed_url", "proxy", "last_check_at", "last_sequence",
+                "latest"):
         if key in upd and upd[key] is not None:
             setattr(cfg.update, key, upd[key])
     run = data.get("run") or {}

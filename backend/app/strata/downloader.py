@@ -14,14 +14,16 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from . import net
+
 logger = logging.getLogger(__name__)
 
 _CHUNK = 1 << 16
 
 
-def _open(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "a4agent"})
-    return urllib.request.urlopen(req, timeout=60)
+def _open(url: str, proxy: str = ""):
+    return net.open_url(url, 60, proxy=proxy,
+                        headers={"User-Agent": "a4agent"})
 
 
 class Cancelled(Exception):
@@ -35,6 +37,7 @@ class Downloader:
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread = None
+        self.proxy = ""
         self._state = {
             "running": False, "stage": "", "received_bytes": 0,
             "total_bytes": 0, "indeterminate": False, "error": "", "done": False,
@@ -111,7 +114,7 @@ class Downloader:
         received = 0
         digest = hashlib.sha256()
         last = 0.0
-        with _open(url) as resp, open(dest, "wb") as fp:
+        with _open(url, self.proxy) as resp, open(dest, "wb") as fp:
             total = int(resp.headers.get("Content-Length") or 0) \
                 or expected_size
             while True:

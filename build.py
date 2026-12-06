@@ -301,6 +301,12 @@ def _run_pyinstaller(onefile: bool, version: str) -> None:
         cmd += ["--icon", str(ico)]
     if resources.exists() and any(resources.iterdir()):
         cmd += ["--add-data", f"{resources}{sep}resources"]
+    # Strata 预处理内置工具（make_profile.py 与上游许可证）：运行时按
+    # __file__ 同目录 assets/ 查找，缺失会导致预处理第三步「退出码 2」。
+    strata_assets = ROOT / "backend" / "app" / "strata" / "assets"
+    if not (strata_assets / "make_profile.py").is_file():
+        raise SystemExit(f"Strata 预处理工具缺失，无法打包：{strata_assets}")
+    cmd += ["--add-data", f"{strata_assets}{sep}backend/app/strata/assets"]
     for mod in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", mod]
     cmd.append(str(ROOT / "desktop.py"))
