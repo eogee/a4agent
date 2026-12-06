@@ -26,6 +26,6 @@ Quality — full backend suite of **1016** tests green; frontend TypeScript chec
 
 ## 校验 / Checksum
 
-SHA256：`PENDING`
+SHA256：`983445AD7FC7ACD5B38CCDFEF5ECD31FD12F36AFA86D568D8C3E7DE739608452`
 
 ---
