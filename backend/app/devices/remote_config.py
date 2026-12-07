@@ -13,9 +13,10 @@ from ..config_io import atomic_write_doc, read_doc
 FILE_NAME = "remote_config.json"
 
 # 官方默认中继（host:port）与证书 SHA-256（64 位十六进制）。
-# 部署官方中继后填写，例如 "relay.eogee.com:4433"；留空表示尚无官方中继。
-DEFAULT_RELAY = ""
-DEFAULT_RELAY_PIN = ""
+# 已部署为常驻服务（eogee ECS，systemd `airhand-relay`，UDP 4433，证书在部署目录持久化）。
+# 定位：信令为主 + 打洞失败时的兜底数据面；服务器出口有限，重负载场景请引导用户自建中继。
+DEFAULT_RELAY = "118.195.139.208:4433"
+DEFAULT_RELAY_PIN = "5459a608ce30b29835423a9b9266540db32dd2f2d77d4be37861f231e063767c"
 
 
 class RemoteConfig:

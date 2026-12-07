@@ -240,7 +240,10 @@ def test_device_op_auto_reqid(env):
 
 # ---------------- 状态 ----------------
 
-def test_status_unconfigured(env):
+def test_status_unconfigured(env, monkeypatch):
+    from backend.app.devices import remote_config
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY", "")
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY_PIN", "")
     env.cfg.save("", "")
     out = env.svc.status()
     assert out["config"]["configured"] is False
@@ -256,7 +259,10 @@ def test_status_configured(env):
     assert out["sidecar"]["process"]["port"] == 53111
 
 
-def test_relay_not_configured_on_connect(env):
+def test_relay_not_configured_on_connect(env, monkeypatch):
+    from backend.app.devices import remote_config
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY", "")
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY_PIN", "")
     env.cfg.save("", "")
     with pytest.raises(SidecarError) as ei:
         env.svc.connect("PC-A", {"code": "123456"})

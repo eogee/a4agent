@@ -108,3 +108,13 @@ def test_env_relay_beats_default(tmp_path, monkeypatch):
 def test_store_module_import_is_clean():
     # 远端模块与设备存储互不干扰（airhand 绑定字段不影响既有查询）
     assert DeviceStore is not None
+
+def test_shipped_official_constants_shape():
+    """发行常量成对出现：填了地址就必须填 64 位指纹（避免默认中继不可校验）。"""
+    relay = remote_config.DEFAULT_RELAY.strip()
+    pin = remote_config.DEFAULT_RELAY_PIN.strip()
+    assert bool(relay) == bool(pin)
+    if relay:
+        assert ":" in relay
+        assert len(pin) == 64 and all(c in "0123456789abcdef" for c in pin.lower())
+

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.app.devices import remote_config
 from backend.app.devices.host import HostError, HostManager
 
 
@@ -50,6 +51,8 @@ def manager(tmp_path):
 
 def test_status_unconfigured(manager, monkeypatch):
     monkeypatch.delenv("A4AGENT_REMOTE_RELAY", raising=False)
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY", "")
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY_PIN", "")
     status = manager.status()
     assert status["state"] == "unconfigured"
     assert status["configured"] is False
@@ -58,6 +61,8 @@ def test_status_unconfigured(manager, monkeypatch):
 
 def test_start_without_relay_raises(manager, monkeypatch):
     monkeypatch.delenv("A4AGENT_REMOTE_RELAY", raising=False)
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY", "")
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY_PIN", "")
     with pytest.raises(HostError) as err:
         manager.start()
     assert err.value.code == "RELAY_NOT_CONFIGURED"
