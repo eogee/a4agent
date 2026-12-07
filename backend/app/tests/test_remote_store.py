@@ -71,3 +71,24 @@ def test_bind_requires_existing_device(tmp_path):
         pass
     else:
         raise AssertionError("expected KeyError")
+
+
+def test_remember_code_kept_across_bind_and_unbind(tmp_path):
+    store = _store(tmp_path)
+    _register(store)
+    store.remember_airhand_code("PC-A", "123 456")
+    assert store.airhand_of("PC-A") == {"lastCode": "123456"}
+    store.bind_airhand("PC-A", "ab" * 32, "r:1")
+    binding = store.airhand_of("PC-A")
+    assert binding["hostKey"] == "ab" * 32
+    assert binding["lastCode"] == "123456"
+    # 撤销信任只清绑定，控制码记忆保留（下次仍可一键连接）
+    store.unbind_airhand("PC-A")
+    assert store.airhand_of("PC-A") == {"lastCode": "123456"}
+    # 新码覆盖旧码；非 6 位数字忽略
+    store.remember_airhand_code("PC-A", "654321")
+    assert store.airhand_of("PC-A")["lastCode"] == "654321"
+    store.remember_airhand_code("PC-A", "12345")
+    assert store.airhand_of("PC-A")["lastCode"] == "654321"
+    # 落盘后可被新实例读回
+    assert DeviceStore(tmp_path / "devices.json").airhand_of("PC-A")["lastCode"] == "654321"

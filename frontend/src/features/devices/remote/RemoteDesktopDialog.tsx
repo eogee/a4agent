@@ -101,9 +101,10 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
     return () => window.clearTimeout(timer);
   }, [open, focusHiddenInput]);
 
-  // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例
+  // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例。
+  // 全屏一律按"适应窗口"铺满整个屏幕（远端桌面含任务栏完整可见），退出后恢复用户选择。
   const canvasStyle = useMemo(() => {
-    if (fitMode === "contain") {
+    if (fullscreen || fitMode === "contain") {
       return { maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto" };
     }
     return {
@@ -112,7 +113,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
       maxWidth: "none",
       maxHeight: "none",
     };
-  }, [fitMode, state.videoSize]);
+  }, [fullscreen, fitMode, state.videoSize]);
 
   const close = useCallback(async () => {
     if (nativeFsRef.current) await exitNativeFullscreen();
@@ -410,25 +411,26 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
           }
           focusHiddenInput();
         }}
-        className="top-0 left-0 flex h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-[#0b0d10] p-0 text-zinc-200 sm:max-w-none"
+        className="top-0 left-0 flex h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-card p-0 text-foreground sm:max-w-none"
       >
-        <header className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-          <Monitor className="size-4 text-zinc-400" aria-hidden />
+        {fullscreen ? null : (
+        <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <Monitor className="size-4 text-muted-foreground" aria-hidden />
           <span className="text-sm font-semibold">{device.name}</span>
           <span
             className={cn(
               "rounded px-1.5 py-0.5 text-[11px] font-medium",
               state.phase === "live"
                 ? state.role === "controller"
-                  ? "bg-emerald-500/15 text-emerald-300"
-                  : "bg-sky-500/15 text-sky-300"
-                : "bg-white/10 text-zinc-400",
+                  ? "bg-emerald-500/15 text-emerald-700"
+                  : "bg-sky-500/15 text-sky-700"
+                : "bg-muted text-muted-foreground",
             )}
           >
             {phaseLabel}
           </span>
           {state.encoderName ? (
-            <span className="text-[11px] text-zinc-500">{state.encoderName}</span>
+            <span className="text-[11px] text-muted-foreground">{state.encoderName}</span>
           ) : null}
           <span className="flex-1" />
           {state.displays.length > 1 ? (
@@ -471,7 +473,6 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
             type="button"
             size="xs"
             variant="outline"
-            className="border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"
             onClick={() => setFitMode((m) => (m === "contain" ? "actual" : "contain"))}
           >
             <Scaling className="mr-1 size-3.5" aria-hidden />
@@ -481,7 +482,6 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
             type="button"
             size="icon-xs"
             variant="outline"
-            className="border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"
             aria-label={fullscreen ? t("退出全屏") : t("全屏")}
             onClick={() => void toggleFullscreen()}
           >
@@ -510,9 +510,11 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
             {t("断开")}
           </Button>
         </header>
+        )}
 
-        <div ref={areaRef} className="relative flex-1 overflow-auto">
-          <div className="flex min-h-full min-w-full items-center justify-center p-2">
+        <div ref={areaRef} className="relative flex-1 overflow-auto bg-black">
+          {/* 居中用 canvas 的 m-auto：内容超出时可滚到两端；flex 的 center 会把溢出部分裁在不可达的一侧 */}
+          <div className={cn("flex min-h-full min-w-full", fullscreen ? "" : "p-2")}>
             <canvas
               ref={canvasRef}
               tabIndex={0}
@@ -521,7 +523,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
                 cursor: state.cursorCss,
                 touchAction: "none",
               }}
-              className="bg-black outline-none"
+              className="m-auto bg-black outline-none"
               onPointerMove={onPointerMove}
               onPointerDown={onPointerDown}
               onPointerUp={onPointerUp}
@@ -565,10 +567,10 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
           />
           {state.phase !== "live" ? (
             <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-              <div className="max-w-md rounded-lg border border-white/10 bg-[#14171c] px-5 py-4 text-center">
+              <div className="max-w-md rounded-lg border border-border bg-card px-5 py-4 text-center text-foreground shadow-lg">
                 <div className="text-sm font-medium">{phaseLabel}</div>
                 {state.errorText ? (
-                  <p className="mt-1 text-xs break-all text-zinc-400">{describeError(state.errorText)}</p>
+                  <p className="mt-1 text-xs break-all text-muted-foreground">{describeError(state.errorText)}</p>
                 ) : null}
                 {state.phase === "error" || state.phase === "closed" ? (
                   <div className="mt-3 flex justify-center gap-2">
@@ -588,9 +590,20 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
               {t("连接中断，正在重连…")}
             </div>
           ) : null}
+          {fullscreen ? (
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/25 bg-black/45 px-3 text-xs text-white opacity-45 backdrop-blur-sm transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+            >
+              <Minimize2 className="size-3.5" aria-hidden />
+              {t("退出全屏")}
+            </button>
+          ) : null}
         </div>
 
-        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 px-3 py-1.5 text-[11px] text-zinc-500">
+        {fullscreen ? null : (
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
           <span>{fmt("帧率 {0} fps", stats ? stats.fps.toFixed(0) : "—")}</span>
           <span>{fmt("码率 {0} kbps", stats ? stats.kbps.toFixed(0) : "—")}</span>
           <span>{fmt("时延 {0} ms", stats?.rttMs != null ? stats.rttMs.toFixed(0) : "—")}</span>
@@ -604,6 +617,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
           <span className="flex-1" />
           <span>{fmt("设备 {0}", device.name)}</span>
         </footer>
+        )}
       </DialogContent>
     </Dialog>
   );

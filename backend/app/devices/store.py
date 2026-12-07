@@ -30,17 +30,24 @@ _ENTRY_KEYS = ("name", "device_id", "ip", "port", "identity", "token_enc",
 
 
 def _sanitize_airhand(raw) -> dict:
-    """airhand 绑定字段：只保留契约 DD-4 的三项，其余丢弃；hostKey 必须是 64 位十六进制。"""
+    """airhand 字段：契约 DD-4 的绑定三项，外加上次控制码。
+
+    hostKey 必须是 64 位十六进制，否则整组绑定丢弃；lastCode 是最近一次成功连接的
+    控制码（6 位数字，中继路由地址，不是授权凭证），与绑定独立保留——
+    重新绑定、撤销信任都不清它，只有换码连成功后才覆盖。
+    """
     if not isinstance(raw, dict):
         return {}
+    out = {}
     host_key = str(raw.get("hostKey") or "").strip().lower()
-    if len(host_key) != 64 or any(c not in "0123456789abcdef" for c in host_key):
-        return {}
-    return {
-        "hostKey": host_key,
-        "boundAt": float(raw.get("boundAt") or 0),
-        "relayServer": str(raw.get("relayServer") or ""),
-    }
+    if len(host_key) == 64 and all(c in "0123456789abcdef" for c in host_key):
+        out["hostKey"] = host_key
+        out["boundAt"] = float(raw.get("boundAt") or 0)
+        out["relayServer"] = str(raw.get("relayServer") or "")
+    code = str(raw.get("lastCode") or "").strip()
+    if len(code) == 6 and code.isdigit():
+        out["lastCode"] = code
+    return out
 
 
 def _sanitize(entry: dict) -> dict:
@@ -246,14 +253,41 @@ class DeviceStore:
             devices = self._load()
             if name not in devices:
                 raise KeyError(name)
-            self._mutate_locked(devices, name,
-                                lambda e: e.update({"airhand": binding}))
+
+            def _bind(entry):
+                remembered = _sanitize_airhand(entry.get("airhand")).get("lastCode")
+                merged = dict(binding)
+                if remembered:
+                    merged["lastCode"] = remembered
+                entry.update({"airhand": merged})
+
+            self._mutate_locked(devices, name, _bind)
 
     def unbind_airhand(self, name: str) -> None:
-        """撤销信任：之后连接按未绑定处理（重装/换钥时需重新确认）。"""
+        """撤销信任：之后连接按未绑定处理（重装/换钥时需重新确认）；控制码记忆保留。"""
         with self._lock:
             devices = self._load()
-            self._mutate_locked(devices, name, lambda e: e.update({"airhand": {}}))
+
+            def _unbind(entry):
+                remembered = _sanitize_airhand(entry.get("airhand")).get("lastCode")
+                entry.update({"airhand": {"lastCode": remembered} if remembered else {}})
+
+            self._mutate_locked(devices, name, _unbind)
+
+    def remember_airhand_code(self, name: str, code: str) -> None:
+        """记下最近一次成功连接的控制码（中继路由地址，不是授权凭证）。"""
+        digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+        if len(digits) != 6:
+            return
+        with self._lock:
+            devices = self._load()
+
+            def _remember(entry):
+                airhand = _sanitize_airhand(entry.get("airhand"))
+                airhand["lastCode"] = digits
+                entry.update({"airhand": airhand})
+
+            self._mutate_locked(devices, name, _remember)
 
 
 def default_store() -> DeviceStore:

@@ -405,6 +405,8 @@ class RemoteService:
         host_key = str(data.get("hostKey") or "")
         binding_required = (not binding.get("hostKey")) or binding.get("hostKey") != host_key
         sid = int(data.get("sid"))
+        # 连接成功即记住控制码：下次同设备连接弹窗自动带入，不再要求输入
+        self.store.remember_airhand_code(name, code)
         self._insert_session(entry, sid, data.get("path") or "relay")
         ui = self._issue_ui_token(sid, "viewer", secrets.token_hex(8), 6 * 3600)
         self._audit(entry, "human", "", 0, "connect", "", 0)

@@ -4,6 +4,8 @@ export interface AirhandBinding {
   hostKey: string;
   boundAt: number;
   relayServer: string;
+  /** 最近一次成功连接的控制码（6 位数字，中继路由用，非授权凭证） */
+  lastCode?: string;
 }
 
 export interface RemoteConfigView {

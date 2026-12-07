@@ -28,6 +28,7 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
   const { t, fmt } = useI18n();
   const [status, setStatus] = useState<RemoteStatusView | null>(null);
   const [code, setCode] = useState("");
+  const [rememberedCode, setRememberedCode] = useState("");
   const [pairing, setPairing] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
@@ -44,6 +45,10 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
         setStatus(data);
         setRelay(data.config.relay || "");
         setRelayPin(data.config.relayPin || "");
+        // 上次连成功时后端记下的控制码：直接带入，已配对设备即可一键连接
+        const remembered = data.binding?.lastCode || "";
+        setRememberedCode(remembered);
+        if (remembered) setCode((current) => current || remembered);
       })
       .catch(() => setStatus(null));
   }, [device.name]);
@@ -53,6 +58,7 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
     setError(null);
     setPending(null);
     setCode("");
+    setRememberedCode("");
     setPairing("");
     setEditingConfig(false);
     load();
@@ -249,6 +255,11 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
                 autoFocus
               />
             </label>
+            {rememberedCode && code.replace(/\D/g, "") === rememberedCode ? (
+              <p className="-mt-1 text-[11px] text-muted-foreground">
+                {t("已带入上次使用的控制码，可直接连接")}
+              </p>
+            ) : null}
             <label className="block text-xs text-muted-foreground">
               {t("配对码（仅首次连接或对端重新安装时填写）")}
               <Input

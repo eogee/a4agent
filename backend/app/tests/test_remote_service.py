@@ -146,6 +146,12 @@ def test_connect_pairs_with_code(env):
     assert body["pairing"] == "654321"
 
 
+def test_connect_remembers_control_code(env):
+    _connect_ok(env)
+    env.svc.connect("PC-A", {"code": "123 456"})
+    assert env.store.airhand_of("PC-A")["lastCode"] == "123456"
+
+
 def test_bind_requires_explicit_confirm(env):
     with pytest.raises(SidecarError) as ei:
         env.svc.bind("PC-A", {"hostKey": HOST_KEY, "confirm": False})
