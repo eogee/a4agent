@@ -1,11 +1,11 @@
-// 远程桌面工作区：真实画面（浏览器直连 sidecar + WebCodecs）、输入、控制权与状态覆盖。
+// 远程桌面工作区（独立窗口）：真实画面（浏览器直连 sidecar + WebCodecs）、输入、控制权与状态覆盖。
 // 不嵌入上游控制台、不使用原生弹窗；画面包格式见 airhand-proto/src/media.rs。
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useI18n } from "@/i18n";
 import { apiSend, ApiError } from "@/lib/api";
@@ -20,17 +20,20 @@ import { buttonName, normalizePoint } from "./media";
 import { useRemoteDesktop } from "./useRemoteDesktop";
 
 interface Props {
-  open: boolean;
   device: DeviceEntry;
   session: RemoteConnectResult;
-  onClose: () => void;
+  /** 结束会话后的去向：窗口模式关闭窗口；由页面决定 */
+  onExit: () => void;
 }
 
 function codeOf(error: unknown): string {
   return error instanceof ApiError ? error.errorCode || "" : "";
 }
 
-export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
+const FPS_OPTIONS = ["30", "60", "90", "144"];
+const BITRATE_PRESETS = ["4000", "8000", "14000", "30000"];
+
+export function RemoteDesktopView({ device, session, onExit }: Props) {
   const { t, fmt } = useI18n();
   const desktop = useRemoteDesktop(device.name);
   const { state, canvasRef } = desktop;
@@ -43,8 +46,11 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   const pressedKeys = useRef<Set<string>>(new Set());
   const pressedButtons = useRef<Set<string>>(new Set());
   const [fitMode, setFitMode] = useState<"contain" | "actual">("contain");
-  const [fps, setFps] = useState("30");
-  const [bitrate, setBitrate] = useState("4000");
+  const [fps, setFps] = useState("60");
+  const [bitrate, setBitrate] = useState("8000");
+  // 自定义码率（Mbps，1–50）：预设之外的数值走内联输入
+  const [customBitrate, setCustomBitrate] = useState(false);
+  const [customMbps, setCustomMbps] = useState("8");
   const [fullscreen, setFullscreen] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [takingOver, setTakingOver] = useState(false);
@@ -80,26 +86,23 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
     desktop.sendReleaseAll();
   }, [nativeFullscreenApi, desktop]);
 
-  // 打开即连接（令牌由后端签发，按会话绑定）
+  // 挂载即连接（令牌由后端签发，按会话绑定；独立窗口整个生命周期就是一个会话）
   useEffect(() => {
-    if (!open) return;
-    desktop.connect(session.uiUrl, session.role, "", Boolean(session.officialRelay));
-    // 只在打开时连接一次
+    desktop.connect(session.uiUrl, session.role, session.sessionId ?? "", Boolean(session.officialRelay));
+    // 只在挂载时连接一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, session.uiUrl]);
+  }, [session.uiUrl]);
 
-  // 隐藏输入框是 IME/粘贴的落点：打开就把焦点交给它（不先点画布也能 Ctrl+V），
+  // 隐藏输入框是 IME/粘贴的落点：挂载就把焦点交给它（不先点画布也能 Ctrl+V），
   // 点过标题栏按钮/下拉后也回来（onClickCapture），否则本地 paste 事件没有接收者。
   const focusHiddenInput = useCallback(() => {
     hiddenInputRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    // 等 Radix 对话框的自动聚焦跑完再把焦点挪到输入框
     const timer = window.setTimeout(focusHiddenInput, 0);
     return () => window.clearTimeout(timer);
-  }, [open, focusHiddenInput]);
+  }, [focusHiddenInput]);
 
   // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例。
   // 全屏一律按"适应窗口"铺满整个屏幕（远端桌面含任务栏完整可见），退出后恢复用户选择。
@@ -118,8 +121,33 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   const close = useCallback(async () => {
     if (nativeFsRef.current) await exitNativeFullscreen();
     await desktop.disconnect();
-    onClose();
-  }, [desktop, onClose, exitNativeFullscreen]);
+    onExit();
+  }, [desktop, onExit, exitNativeFullscreen]);
+
+  // 自定义码率：1–50 Mbps 整数，非法值放弃本次输入
+  const applyCustomBitrate = useCallback(() => {
+    const mbps = Math.round(Number(customMbps));
+    if (!Number.isFinite(mbps) || mbps < 1 || mbps > 50) {
+      setCustomBitrate(false);
+      return;
+    }
+    const kbps = mbps * 1000;
+    setBitrate(String(kbps));
+    setCustomBitrate(false);
+    desktop.sendQuality(Number(fps), kbps);
+  }, [customMbps, fps, desktop]);
+
+  const bitrateOptions = useMemo(() => {
+    const options = BITRATE_PRESETS.map((value) => ({
+      value,
+      label: `${Number(value) / 1000} Mbps`,
+    }));
+    if (!BITRATE_PRESETS.includes(bitrate)) {
+      options.push({ value: bitrate, label: `${Number(bitrate) / 1000} Mbps` });
+    }
+    options.push({ value: "custom", label: t("自定义…") });
+    return options;
+  }, [bitrate, t]);
 
   const toggleFullscreen = useCallback(async () => {
     const node = contentRef.current;
@@ -181,7 +209,6 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   );
 
   useEffect(() => {
-    if (!open) return;
     const isFormTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
       // 工作区自己的隐藏输入框（IME/粘贴）不算本地输入框：键位照常发往对端
@@ -243,7 +270,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [open, close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll]);
+  }, [close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll]);
 
   // 断线/被对端结束/角色切换：清空本地按下镜像。按键的物理释放由 host 侧兜底
   // （sidecar 在 UI WS 结束时发 ReleaseAll，见 phase6_input_edges.md 第 6 项）
@@ -308,14 +335,13 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
 
   // 指针取消 / 捕获丢失 / 在画布外抬起：统一释放已按下按钮，避免对端鼠标“粘住”
   useEffect(() => {
-    if (!open) return;
     window.addEventListener("pointerup", releasePressedButtons);
     window.addEventListener("pointercancel", releasePressedButtons);
     return () => {
       window.removeEventListener("pointerup", releasePressedButtons);
       window.removeEventListener("pointercancel", releasePressedButtons);
     };
-  }, [open, releasePressedButtons]);
+  }, [releasePressedButtons]);
 
   const onWheel = (event: ReactWheelEvent<HTMLCanvasElement>) => {
     if (state.role !== "controller") return;
@@ -398,21 +424,19 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   const stats = state.stats;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (!next ? void close() : undefined)}>
-      <DialogContent
-        ref={contentRef}
-        showCloseButton={false}
-        // 点任何非输入控件后把焦点还给隐藏输入框：否则 IME 组合与 paste 都没有落点
-        onClickCapture={(event) => {
-          const target = event.target;
-          if (target instanceof HTMLElement) {
-            const tag = target.tagName.toLowerCase();
-            if (tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable) return;
-          }
-          focusHiddenInput();
-        }}
-        className="top-0 left-0 flex h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-card p-0 text-foreground sm:max-w-none"
-      >
+    <div
+      ref={contentRef}
+      // 点任何非输入控件后把焦点还给隐藏输入框：否则 IME 组合与 paste 都没有落点
+      onClickCapture={(event) => {
+        const target = event.target;
+        if (target instanceof HTMLElement) {
+          const tag = target.tagName.toLowerCase();
+          if (tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable) return;
+        }
+        focusHiddenInput();
+      }}
+      className="flex h-[100dvh] w-screen flex-col gap-0 bg-card p-0 text-foreground"
+    >
         {fullscreen ? null : (
         <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <Monitor className="size-4 text-muted-foreground" aria-hidden />
@@ -447,28 +471,47 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
           <Select
             className="w-24"
             value={fps}
-            options={[
-              { value: "30", label: t("30 帧") },
-              { value: "60", label: t("60 帧") },
-            ]}
+            options={FPS_OPTIONS.map((value) => ({ value, label: fmt("{0} 帧", value) }))}
             onChange={(value) => {
               setFps(value);
               desktop.sendQuality(Number(value), Number(bitrate));
             }}
           />
-          <Select
-            className="w-28"
-            value={bitrate}
-            options={[
-              { value: "2000", label: "2 Mbps" },
-              { value: "4000", label: "4 Mbps" },
-              { value: "8000", label: "8 Mbps" },
-            ]}
-            onChange={(value) => {
-              setBitrate(value);
-              desktop.sendQuality(Number(fps), Number(value));
-            }}
-          />
+          {customBitrate ? (
+            <span className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+              <Input
+                type="number"
+                min={1}
+                max={50}
+                autoFocus
+                value={customMbps}
+                onChange={(e) => setCustomMbps(e.target.value)}
+                onBlur={applyCustomBitrate}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applyCustomBitrate();
+                  if (e.key === "Escape") setCustomBitrate(false);
+                }}
+                className="h-8 w-16 text-center"
+                aria-label={t("自定义码率（Mbps）")}
+              />
+              <span>Mbps</span>
+            </span>
+          ) : (
+            <Select
+              className="w-28"
+              value={bitrate}
+              options={bitrateOptions}
+              onChange={(value) => {
+                if (value === "custom") {
+                  setCustomMbps(String(Math.round(Number(bitrate) / 1000) || 8));
+                  setCustomBitrate(true);
+                  return;
+                }
+                setBitrate(value);
+                desktop.sendQuality(Number(fps), Number(value));
+              }}
+            />
+          )}
           <Button
             type="button"
             size="xs"
@@ -618,7 +661,6 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
           <span>{fmt("设备 {0}", device.name)}</span>
         </footer>
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }

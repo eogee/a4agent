@@ -61,6 +61,10 @@
     "已断开": "Disconnected",
     "30 帧": "30 fps",
     "60 帧": "60 fps",
+    "自定义…": "Custom…",
+    "自定义码率（Mbps）": "Custom bitrate (Mbps)",
+    "远程会话已失效，请回到主窗口重新连接": "The remote session has expired. Reconnect from the main window",
+    "无法打开远程桌面窗口": "Could not open the remote desktop window",
     "适应窗口": "Fit to window",
     "原始比例": "Actual size",
     "退出全屏": "Exit fullscreen",
@@ -131,6 +135,10 @@
     [
       "帧率 {0} fps",
       "Frame rate {0} fps"
+    ],
+    [
+      "{0} 帧",
+      "{0} fps"
     ],
     [
       "码率 {0} kbps",

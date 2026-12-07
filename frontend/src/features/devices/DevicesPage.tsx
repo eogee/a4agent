@@ -23,8 +23,7 @@ import {
 } from "./DeviceRuntimeDialogs";
 import { HostCard } from "./HostCard";
 import { ConnectRemoteDialog } from "./remote/ConnectRemoteDialog";
-import { RemoteDesktopDialog } from "./remote/RemoteDesktopDialog";
-import type { RemoteConnectResult } from "./remote/apiTypes";
+import { openRemoteWindow } from "./remote/windowSession";
 import type {
   DeviceEntry,
   DeviceList,
@@ -88,7 +87,6 @@ export function DevicesPage() {
   const [removeInstance, setRemoveInstance] = useState<string | null>(null);
   const [forgetTarget, setForgetTarget] = useState<string | null>(null);
   const [remoteTarget, setRemoteTarget] = useState<DeviceEntry | null>(null);
-  const [remoteSession, setRemoteSession] = useState<{ device: DeviceEntry; result: RemoteConnectResult } | null>(null);
   const [host, setHost] = useState<HostStatusView | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
   const [hostCmd, setHostCmd] = useState<"reset" | "forget" | null>(null);
@@ -664,16 +662,27 @@ export function DevicesPage() {
           onConnected={(result) => {
             const device = remoteTarget;
             setRemoteTarget(null);
-            if (device) setRemoteSession({ device, result });
+            if (!device) return;
+            // 远程桌面走独立窗口：会话写入 localStorage，新窗口凭设备名取用
+            void openRemoteWindow({
+              device: device.name,
+              uiUrl: result.uiUrl,
+              role: result.role,
+              sessionId: result.sessionId || "",
+              sid: result.sid,
+              officialRelay: Boolean(result.officialRelay),
+            }).then((ok) => {
+              if (ok) return;
+              toast(t("无法打开远程桌面窗口"));
+              void apiSend(
+                `/devices/${encodeURIComponent(device.name)}/remote/disconnect`,
+                "POST",
+                { sid: result.sid },
+              ).catch(() => {
+                // 窗口打不开时尽力断开，避免占用被控端会话名额
+              });
+            });
           }}
-        />
-      ) : null}
-      {remoteSession ? (
-        <RemoteDesktopDialog
-          open
-          device={remoteSession.device}
-          session={remoteSession.result}
-          onClose={() => setRemoteSession(null)}
         />
       ) : null}
 

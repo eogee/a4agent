@@ -9,7 +9,7 @@ import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 
 import type { DeviceEntry } from "../types";
-import type { RemoteConfigView, RemoteConnectResult, RemoteStatusView } from "./apiTypes";
+import type { RemoteConfigView, RemoteConnectResult, RemoteStatusView, RemoteTakeoverResult } from "./apiTypes";
 import { remoteErrorText } from "./errors";
 
 interface Props {
@@ -86,6 +86,27 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
     setRelayPin(status?.config.defaultPin || "");
   };
 
+  // 默认直接以控制状态进入：连接成功后自动接管输入控制（失败则按只读打开）
+  const finish = async (result: RemoteConnectResult): Promise<RemoteConnectResult> => {
+    if (result.role === "controller") return result;
+    try {
+      const takeover = await apiSend<RemoteTakeoverResult>(
+        `/devices/${encodeURIComponent(device.name)}/remote/takeover`,
+        "POST",
+        { sid: result.sid },
+      );
+      return {
+        ...result,
+        role: "controller",
+        uiUrl: takeover.uiUrl,
+        uiToken: takeover.uiToken,
+        sessionId: takeover.sessionId,
+      };
+    } catch {
+      return result;
+    }
+  };
+
   const connect = async () => {
     setBusy(true);
     setError(null);
@@ -93,12 +114,16 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
       const result = await apiSend<RemoteConnectResult>(
         `/devices/${encodeURIComponent(device.name)}/remote/connect`,
         "POST",
-        { code: code.trim(), pairing: pairing.trim() || undefined },
+        {
+          code: code.trim(),
+          pairing: pairing.trim() || undefined,
+          settings: { width: 1920, height: 1080, fps: 60, bitrateKbps: 8000 },
+        },
       );
       if (result.bindingRequired) {
         setPending(result);
       } else {
-        onConnected(result);
+        onConnected(await finish(result));
       }
     } catch (e) {
       setError({
@@ -119,7 +144,7 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
         hostKey: pending.hostKey,
         confirm: true,
       });
-      onConnected(pending);
+      onConnected(await finish(pending));
     } catch (e) {
       setError({ code: errorCode(e), message: remoteErrorText(errorCode(e), errorMessage(e, fmt)) });
     } finally {

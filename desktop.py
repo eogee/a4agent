@@ -165,6 +165,47 @@ def _window_fullscreen(target=None) -> dict:
         return {"ok": False}
 
 
+class RemoteWindowApi:
+    """远程桌面独立窗口的原生桥：全屏与关闭只作用于该窗口自身。"""
+
+    def __init__(self):
+        self._win = None
+        self._fullscreen = False
+
+    def _bind(self, win) -> None:
+        self._win = win
+
+    def _apply_fullscreen(self, target=None) -> dict:
+        win = self._win
+        if win is None:
+            return {"ok": False}
+        try:
+            if target is None or bool(target) != self._fullscreen:
+                win.toggle_fullscreen()
+                self._fullscreen = not self._fullscreen
+            return {"ok": True, "fullscreen": self._fullscreen}
+        except Exception:  # noqa: BLE001 - 原生层不可用时前端自行回退浏览器行为
+            return {"ok": False}
+
+    def toggle_fullscreen(self):
+        return self._apply_fullscreen()
+
+    def set_fullscreen(self, on: bool):
+        return self._apply_fullscreen(bool(on))
+
+    def close_window(self):
+        win = self._win
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:  # noqa: BLE001 - 兜底：销毁失败则关闭
+                try:
+                    win.close()
+                except Exception:
+                    pass
+        return {"ok": True}
+
+
 class DesktopApi:
     """暴露给前端 JS 的原生对话框能力（window.pywebview.api.*）。
 
@@ -216,15 +257,46 @@ class DesktopApi:
         except Exception:  # noqa: BLE001 - 打开失败不影响应用
             return {"ok": False}
 
-    def quit_app(self):
-        """应用内「退出」：放行关窗策略并关闭窗口，由 main() 统一回收后台资源。"""
-        _STATE["quitting"] = True
-        if _WINDOW is not None:
+    def open_remote_window(self, url: str = ""):
+        """打开独立的远程桌面窗口（同源页面 ?remote=<设备名>）。"""
+        import webview as _webview
+
+        target = str(url or "").strip()
+        if not target.lower().startswith(("http://127.0.0.1", "http://localhost")):
+            return {"ok": False}
+        try:
+            api = RemoteWindowApi()
+            win = _webview.create_window(
+                "远程桌面",
+                target,
+                width=1280,
+                height=800,
+                min_size=(720, 480),
+                js_api=api,
+                background_color="#000000",
+            )
+            if win is None:
+                return {"ok": False}
+            api._bind(win)
             try:
-                _WINDOW.destroy()
+                win.events.loaded += lambda *_: _blank_window_icon(win)
+            except Exception:  # noqa: BLE001 - 图标清理失败不影响窗口使用
+                pass
+            return {"ok": True}
+        except Exception:  # noqa: BLE001 - 新窗口不可用时由界面提示
+            return {"ok": False}
+
+    def quit_app(self):
+        """应用内「退出」：放行关窗策略并关闭所有窗口（含远程桌面子窗口），由 main() 统一回收后台资源。"""
+        _STATE["quitting"] = True
+        import webview as _webview
+
+        for win in list(getattr(_webview, "windows", None) or []):
+            try:
+                win.destroy()
             except Exception:  # noqa: BLE001 - 兜底：销毁失败则关闭
                 try:
-                    _WINDOW.close()
+                    win.close()
                 except Exception:
                     pass
         return {"ok": True}

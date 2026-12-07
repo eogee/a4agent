@@ -65,6 +65,8 @@ export interface RemoteConnectResult {
   uiToken: string;
   uiUrl: string;
   role: "viewer" | "controller";
+  /** 控制权租约附带的会话号（自动接管后由后端生成） */
+  sessionId?: string;
   /** true=官方默认中继：只承载信令，数据面未直连时会话会被前端中止 */
   officialRelay?: boolean;
 }
