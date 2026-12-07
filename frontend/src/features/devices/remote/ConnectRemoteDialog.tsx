@@ -35,6 +35,8 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
   const [relay, setRelay] = useState("");
   const [relayPin, setRelayPin] = useState("");
   const [configBusy, setConfigBusy] = useState(false);
+  // 已配置时仍允许改中继（官方默认 / 自定义切换）
+  const [editingConfig, setEditingConfig] = useState(false);
 
   const load = useCallback(() => {
     apiGet<RemoteStatusView>(`/devices/${encodeURIComponent(device.name)}/remote/status`)
@@ -52,6 +54,7 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
     setPending(null);
     setCode("");
     setPairing("");
+    setEditingConfig(false);
     load();
   }, [open, load]);
 
@@ -59,21 +62,22 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
     setConfigBusy(true);
     setError(null);
     try {
-      const cfg = await apiSend<RemoteConfigView>("/devices/remote/config", "PUT", {
+      await apiSend<RemoteConfigView>("/devices/remote/config", "PUT", {
         relay,
         relayPin,
       });
-      setStatus((s) =>
-        s
-          ? { ...s, config: { relay: cfg.relay, relayPin: cfg.relayPin, configured: Boolean(cfg.relay) } }
-          : s,
-      );
+      setEditingConfig(false);
       load();
     } catch (e) {
       setError({ code: errorCode(e), message: errorMessage(e, fmt) });
     } finally {
       setConfigBusy(false);
     }
+  };
+
+  const useDefaultRelay = () => {
+    setRelay(status?.config.defaultRelay || "");
+    setRelayPin(status?.config.defaultPin || "");
   };
 
   const connect = async () => {
@@ -132,8 +136,13 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
   };
 
   const configured = status?.config.configured ?? true;
+  const hasDefault = Boolean(status?.config.hasDefault);
+  const showConfig = !configured || editingConfig;
   const needPairing = error?.code === "PAIRING_REQUIRED";
   const keyChanged = error?.code === "HOST_KEY_CHANGED";
+  const customDefaultDiffers =
+    hasDefault && (relay !== (status?.config.defaultRelay || "") ||
+      relayPin !== (status?.config.defaultPin || ""));
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -145,11 +154,17 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
           </DialogDescription>
         </DialogHeader>
 
-        {!configured ? (
+        {showConfig ? (
           <div className="space-y-3">
-            <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
-              {t("尚未配置 Airhand 中转服务器：本轮只允许本机回环中转做实验，正式中继待负责人指定")}
-            </p>
+            {!configured ? (
+              <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+                {t("尚未配置 Airhand 中转服务器：填写中继地址与证书指纹即可启用跨网远控（自建中继的证书指纹见其启动日志）")}
+              </p>
+            ) : (
+              <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                {t("可改用自建中继；保存空地址即恢复官方默认中继")}
+              </p>
+            )}
             <label className="block text-xs text-muted-foreground">
               {t("中转服务器地址（host:port）")}
               <Input
@@ -174,10 +189,20 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
               </p>
             ) : null}
             <DialogFooter>
+              {hasDefault ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={configBusy || !customDefaultDiffers}
+                  onClick={useDefaultRelay}
+                >
+                  {t("恢复官方默认中继")}
+                </Button>
+              ) : null}
               <Button type="button" variant="outline" onClick={onClose}>
                 {t("取消")}
               </Button>
-              <Button type="button" disabled={configBusy || !relay.trim()} onClick={() => void saveConfig()}>
+              <Button type="button" disabled={configBusy} onClick={() => void saveConfig()}>
                 {configBusy ? t("保存中…") : t("保存配置")}
               </Button>
             </DialogFooter>
@@ -251,6 +276,14 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
                 : status
                   ? fmt("远程控制服务状态：{0}", status.sidecar.state)
                   : t("正在检查远程控制服务…")}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+              <span className="break-all">{fmt("中转：{0}", status?.config.relay || "")}</span>
+              <span>{status?.config.official ? t("（官方默认）") : t("（自定义）")}</span>
+              <span className="flex-1" />
+              <Button type="button" size="xs" variant="ghost" onClick={() => setEditingConfig(true)}>
+                {t("自定义中继…")}
+              </Button>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

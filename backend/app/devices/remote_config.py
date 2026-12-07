@@ -1,7 +1,9 @@
 """跨网远控的本地配置：Airhand 中转地址与证书指纹（契约 V0.1 DD-6）。
 
-本轮只允许本机回环中转做实验；正式中继位置与证书待负责人指定后再写入这里。
-环境变量 A4AGENT_REMOTE_RELAY / A4AGENT_REMOTE_RELAY_PIN 可覆盖（测试与临时实验用）。
+官方默认中继：运营部署后把地址与证书指纹填进 DEFAULT_RELAY / DEFAULT_RELAY_PIN，
+未显式配置（文件与环境下均为空）的用户即可开箱使用；此处留空时行为与旧版一致。
+优先级：配置文件 > 环境变量（A4AGENT_REMOTE_RELAY / A4AGENT_REMOTE_RELAY_PIN，测试与临时实验用）
+> 官方默认。
 """
 import os
 from pathlib import Path
@@ -10,6 +12,11 @@ from ..config_io import atomic_write_doc, read_doc
 
 FILE_NAME = "remote_config.json"
 
+# 官方默认中继（host:port）与证书 SHA-256（64 位十六进制）。
+# 部署官方中继后填写，例如 "relay.eogee.com:4433"；留空表示尚无官方中继。
+DEFAULT_RELAY = ""
+DEFAULT_RELAY_PIN = ""
+
 
 class RemoteConfig:
     def __init__(self, path: Path | None = None):
@@ -17,11 +24,24 @@ class RemoteConfig:
 
     def load(self) -> dict:
         doc = read_doc(self.path, "json")
+        default_relay = (DEFAULT_RELAY or "").strip()
+        default_pin = (DEFAULT_RELAY_PIN or "").strip().lower()
         relay = str(doc.get("relay") or "").strip() \
-            or os.environ.get("A4AGENT_REMOTE_RELAY", "").strip()
+            or os.environ.get("A4AGENT_REMOTE_RELAY", "").strip() \
+            or default_relay
         pin = str(doc.get("relay_pin") or "").strip() \
             or os.environ.get("A4AGENT_REMOTE_RELAY_PIN", "").strip()
-        return {"relay": relay, "relayPin": pin.lower()}
+        official = bool(default_relay) and relay == default_relay
+        if not pin and official:
+            pin = default_pin
+        return {
+            "relay": relay,
+            "relayPin": pin.lower(),
+            "official": official,
+            "hasDefault": bool(default_relay),
+            "defaultRelay": default_relay,
+            "defaultPin": default_pin,
+        }
 
     def save(self, relay: str, relay_pin: str = "") -> dict:
         relay = (relay or "").strip()

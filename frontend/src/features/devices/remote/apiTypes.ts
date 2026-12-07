@@ -9,6 +9,10 @@ export interface AirhandBinding {
 export interface RemoteConfigView {
   relay: string;
   relayPin: string;
+  official?: boolean;
+  hasDefault?: boolean;
+  defaultRelay?: string;
+  defaultPin?: string;
 }
 
 export interface RemoteSessionView {
@@ -27,7 +31,15 @@ export interface RemoteHistoryView {
 }
 
 export interface RemoteStatusView {
-  config: { relay: string; relayPin: string; configured: boolean };
+  config: {
+    relay: string;
+    relayPin: string;
+    configured: boolean;
+    official?: boolean;
+    hasDefault?: boolean;
+    defaultRelay?: string;
+    defaultPin?: string;
+  };
   sidecar: {
     state: string;
     protocolVersion?: number;
