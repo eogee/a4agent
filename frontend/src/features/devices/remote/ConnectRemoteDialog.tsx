@@ -117,7 +117,7 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
         {
           code: code.trim(),
           pairing: pairing.trim() || undefined,
-          settings: { width: 1920, height: 1080, fps: 60, bitrateKbps: 8000 },
+          settings: { width: 1920, height: 1080, fps: 60, bitrateKbps: 14000 },
         },
       );
       if (result.bindingRequired) {

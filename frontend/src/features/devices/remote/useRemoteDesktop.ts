@@ -437,13 +437,13 @@ export function useRemoteDesktop(deviceName: string) {
   );
 
   const sendQuality = useCallback(
-    (fps: number, bitrateKbps: number) => {
+    (fps: number, bitrateKbps: number, maxShort: number) => {
       const sid = sidRef.current;
       if (sid === null) return;
       send({
         cmd: "settings",
         sid,
-        settings: { fps, bitrateKbps, maxShort: 0, adaptive: true, codec: "h264", drawCursor: false },
+        settings: { fps, bitrateKbps, maxShort, adaptive: true, codec: "h264", drawCursor: false },
       });
     },
     [send],

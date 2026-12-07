@@ -59,7 +59,11 @@ export async function openRemoteWindow(session: RemoteWindowSession): Promise<bo
       return false;
     }
   }
-  const win = window.open(url, "_blank");
+  const win = window.open(
+    url,
+    "_blank",
+    `width=${Math.round(screen.availWidth * 0.95)},height=${Math.round(screen.availHeight * 0.95)}`,
+  );
   if (!win) {
     location.assign(url);
   }

@@ -62,6 +62,7 @@
     "30 帧": "30 fps",
     "60 帧": "60 fps",
     "自定义…": "Custom…",
+    "原画": "Native resolution",
     "自定义码率（Mbps）": "Custom bitrate (Mbps)",
     "远程会话已失效，请回到主窗口重新连接": "The remote session has expired. Reconnect from the main window",
     "无法打开远程桌面窗口": "Could not open the remote desktop window",

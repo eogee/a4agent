@@ -258,7 +258,10 @@ class DesktopApi:
             return {"ok": False}
 
     def open_remote_window(self, url: str = ""):
-        """打开独立的远程桌面窗口（同源页面 ?remote=<设备名>）。"""
+        """打开独立的远程桌面窗口（同源页面 ?remote=<设备名>）。
+
+        默认最大化：画面尽量接近 1:1 像素显示，避免缩放发虚。
+        """
         import webview as _webview
 
         target = str(url or "").strip()
@@ -272,6 +275,7 @@ class DesktopApi:
                 width=1280,
                 height=800,
                 min_size=(720, 480),
+                maximized=True,
                 js_api=api,
                 background_color="#000000",
             )

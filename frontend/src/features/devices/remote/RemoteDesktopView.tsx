@@ -47,10 +47,12 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const pressedButtons = useRef<Set<string>>(new Set());
   const [fitMode, setFitMode] = useState<"contain" | "actual">("contain");
   const [fps, setFps] = useState("60");
-  const [bitrate, setBitrate] = useState("8000");
+  const [bitrate, setBitrate] = useState("14000");
+  // 分辨率：1080p（短边封顶 1080）或原画（不缩放）
+  const [resolution, setResolution] = useState<"1080" | "native">("1080");
   // 自定义码率（Mbps，1–50）：预设之外的数值走内联输入
   const [customBitrate, setCustomBitrate] = useState(false);
-  const [customMbps, setCustomMbps] = useState("8");
+  const [customMbps, setCustomMbps] = useState("14");
   const [fullscreen, setFullscreen] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [takingOver, setTakingOver] = useState(false);
@@ -134,8 +136,8 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     const kbps = mbps * 1000;
     setBitrate(String(kbps));
     setCustomBitrate(false);
-    desktop.sendQuality(Number(fps), kbps);
-  }, [customMbps, fps, desktop]);
+    desktop.sendQuality(Number(fps), kbps, resolution === "native" ? 0 : 1080);
+  }, [customMbps, fps, resolution, desktop]);
 
   const bitrateOptions = useMemo(() => {
     const options = BITRATE_PRESETS.map((value) => ({
@@ -474,7 +476,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             options={FPS_OPTIONS.map((value) => ({ value, label: fmt("{0} 帧", value) }))}
             onChange={(value) => {
               setFps(value);
-              desktop.sendQuality(Number(value), Number(bitrate));
+              desktop.sendQuality(Number(value), Number(bitrate), resolution === "native" ? 0 : 1080);
             }}
           />
           {customBitrate ? (
@@ -503,15 +505,28 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
               options={bitrateOptions}
               onChange={(value) => {
                 if (value === "custom") {
-                  setCustomMbps(String(Math.round(Number(bitrate) / 1000) || 8));
+                  setCustomMbps(String(Math.round(Number(bitrate) / 1000) || 14));
                   setCustomBitrate(true);
                   return;
                 }
                 setBitrate(value);
-                desktop.sendQuality(Number(fps), Number(value));
+                desktop.sendQuality(Number(fps), Number(value), resolution === "native" ? 0 : 1080);
               }}
             />
           )}
+          <Select
+            className="w-24"
+            value={resolution}
+            options={[
+              { value: "1080", label: "1080p" },
+              { value: "native", label: t("原画") },
+            ]}
+            onChange={(value) => {
+              const next = value === "native" ? "native" : "1080";
+              setResolution(next);
+              desktop.sendQuality(Number(fps), Number(bitrate), next === "native" ? 0 : 1080);
+            }}
+          />
           <Button
             type="button"
             size="xs"
