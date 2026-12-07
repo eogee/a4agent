@@ -83,7 +83,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   // 打开即连接（令牌由后端签发，按会话绑定）
   useEffect(() => {
     if (!open) return;
-    desktop.connect(session.uiUrl, session.role, "");
+    desktop.connect(session.uiUrl, session.role, "", Boolean(session.officialRelay));
     // 只在打开时连接一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, session.uiUrl]);
@@ -360,7 +360,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
   };
 
   const retry = () => {
-    desktop.connect(session.uiUrl, state.role, state.sessionId);
+    desktop.connect(session.uiUrl, state.role, state.sessionId, Boolean(session.officialRelay));
   };
 
   const describeError = (text: string): string => {
@@ -373,6 +373,7 @@ export function RemoteDesktopDialog({ open, device, session, onClose }: Props) {
       "missing-permissions": "对端缺少屏幕或输入权限",
       wayland: "对端是 Wayland 桌面，只能采集 X11 程序",
       "ws-closed": "与远程控制服务的连接已断开",
+      "official-relay-no-direct": "官方中继仅用于建立连接：双方网络未能建立直连（常见于运营商 CGNAT / 对称 NAT），会话已停止。请在「自定义中继」中填写你的自建中继后重试",
     };
     return known[text] ? t(known[text]) : t(text);
   };

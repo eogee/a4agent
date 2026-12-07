@@ -408,6 +408,7 @@ class RemoteService:
         self._insert_session(entry, sid, data.get("path") or "relay")
         ui = self._issue_ui_token(sid, "viewer", secrets.token_hex(8), 6 * 3600)
         self._audit(entry, "human", "", 0, "connect", "", 0)
+        cfg = self.config.load()
         return {
             "sid": sid,
             "hostKey": host_key,
@@ -418,6 +419,8 @@ class RemoteService:
             "uiToken": ui["token"],
             "uiUrl": ui["uiUrl"],
             "role": "viewer",
+            # 官方默认中继只承载信令：前端据此在“打洞失败/数据面走中继”时限时中止会话
+            "officialRelay": bool(cfg.get("official")),
         }
 
     def _drop_stale_sessions(self, entry: dict, device_id: str) -> None:

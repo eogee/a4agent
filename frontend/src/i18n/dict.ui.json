@@ -32,6 +32,7 @@
     "恢复官方默认中继": "Restore official default relay",
     "自定义中继…": "Custom relay…",
     "（官方默认）": "(official default)",
+    "官方中继仅用于建立连接：双方网络未能建立直连（常见于运营商 CGNAT / 对称 NAT），会话已停止。请在「自定义中继」中填写你的自建中继后重试": "The official relay is used for connection setup only: a direct path could not be established (typical with carrier-grade or symmetric NAT), so the session was stopped. Configure a self-hosted relay under Custom relay and try again",
     "（自定义）": "(custom)",
     "中转服务器地址（host:port）": "Relay server address (host:port)",
     "服务器证书指纹（64 位十六进制，可留空首次信任）": "Server certificate fingerprint (64 hex chars; leave empty to trust on first use)",

@@ -114,6 +114,20 @@ def test_connect_with_binding_pins_host_key(env):
     assert out["bound"] is True
 
 
+def test_connect_marks_official_relay(env, monkeypatch):
+    from backend.app.devices import remote_config
+    _connect_ok(env)
+    monkeypatch.setattr(remote_config, "DEFAULT_RELAY", "127.0.0.1:4433")
+    out = env.svc.connect("PC-A", {"code": "123456"})
+    assert out["officialRelay"] is True
+
+
+def test_connect_marks_custom_relay(env):
+    _connect_ok(env)
+    out = env.svc.connect("PC-A", {"code": "123456"})
+    assert out["officialRelay"] is False
+
+
 def test_connect_host_key_changed(env):
     env.store.bind_airhand("PC-A", HOST_KEY, "127.0.0.1:4433")
     env.fake.responses["/control/connect"] = SidecarError(

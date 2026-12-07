@@ -63,6 +63,8 @@ export interface RemoteConnectResult {
   uiToken: string;
   uiUrl: string;
   role: "viewer" | "controller";
+  /** true=官方默认中继：只承载信令，数据面未直连时会话会被前端中止 */
+  officialRelay?: boolean;
 }
 
 export interface RemoteLease {

@@ -8,6 +8,7 @@ import { apiSend } from "@/lib/api";
 import type { RemoteStats, RemoteTakeoverResult } from "./apiTypes";
 import { remoteErrorText } from "./errors";
 import { parseMediaPacket, type VideoPacket } from "./media";
+import { nextNoDirectStreak, shouldAbortOfficialRelay } from "./relayGuard";
 import { VideoPlayer } from "./VideoPlayer";
 
 export type DesktopPhase = "connecting" | "waiting" | "live" | "closed" | "error";
@@ -53,6 +54,8 @@ interface Conn {
   url: string;
   role: "viewer" | "controller";
   sessionId: string;
+  /** 官方默认中继：只做信令；连续多秒未直连即中止，避免占官方带宽、避免差体验 */
+  officialRelay?: boolean;
 }
 
 export function useRemoteDesktop(deviceName: string) {
@@ -69,6 +72,8 @@ export function useRemoteDesktop(deviceName: string) {
   const closedByUser = useRef(false);
   const pendingMove = useRef<unknown[] | null>(null);
   const rafRef = useRef<number | null>(null);
+  // 官方中继护栏：连续多少个 stats 样本未走直连（1/s），≥3 即中止会话
+  const noDirectStats = useRef(0);
 
   const send = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -180,6 +185,30 @@ export function useRemoteDesktop(deviceName: string) {
           break;
         }
         case "stats": {
+          // 官方默认中继只承载信令：数据面迟迟未走直连（典型为双方对称 NAT/CGNAT）
+          // 就中止会话——不占官方带宽，也不让用户停留在明显劣化的画面上。
+          const direct = Boolean(event.direct);
+          noDirectStats.current = nextNoDirectStreak(noDirectStats.current, direct);
+          if (shouldAbortOfficialRelay(Boolean(connRef.current?.officialRelay), noDirectStats.current)) {
+            closedByUser.current = true;
+            const sid = sidRef.current;
+            try {
+              wsRef.current?.close();
+            } catch {
+              // 忽略
+            }
+            playerRef.current?.dispose();
+            playerRef.current = null;
+            if (sid !== null) {
+              void apiSend(`/devices/${encodeURIComponent(deviceName)}/remote/disconnect`, "POST", {
+                sid,
+              }).catch(() => {
+                // 断开失败不阻塞界面
+              });
+            }
+            setState((s) => ({ ...s, phase: "error", errorText: "official-relay-no-direct" }));
+            return;
+          }
           setState((s) => ({
             ...s,
             stats: {
@@ -233,13 +262,14 @@ export function useRemoteDesktop(deviceName: string) {
           break;
       }
     },
-    [sendKeyframe],
+    [deviceName, sendKeyframe],
   );
 
   const connect = useCallback(
-    (url: string, role: "viewer" | "controller", sessionId: string) => {
+    (url: string, role: "viewer" | "controller", sessionId: string, officialRelay = false) => {
       closedByUser.current = false;
-      connRef.current = { url, role, sessionId };
+      noDirectStats.current = 0;
+      connRef.current = { url, role, sessionId, officialRelay };
       roleRef.current = role;
       // 代际：角色切换/重连会替换旧连接，旧连接的 close 事件不能再触发重连
       const generation = ++genRef.current;
@@ -339,7 +369,8 @@ export function useRemoteDesktop(deviceName: string) {
       const sessionId =
         "sessionId" in update && update.sessionId ? update.sessionId : conn?.sessionId ?? "";
       sendReleaseAll();
-      connect(update.uiUrl, nextRole, sessionId);
+      noDirectStats.current = 0;
+      connect(update.uiUrl, nextRole, sessionId, conn?.officialRelay ?? false);
     },
     [connect, sendReleaseAll],
   );
