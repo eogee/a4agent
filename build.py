@@ -571,6 +571,12 @@ def main() -> None:
         python_embed_dir = _stage_python_embed()
         sidecar_dir = _stage_sidecar()
         host_dir = _stage_host()
+        if sidecar_dir is None or host_dir is None:
+            # 静默降级出的「无远控组件」安装包会在用户机上表现为
+            # 「远程控制服务未运行」，安装包构建阶段直接失败拦下
+            print("\n安装包构建中止：缺少跨网远控组件（control sidecar 或 被控端 host）。"
+                  "\n可用 A4AGENT_SIDECAR_EXE / A4AGENT_HOST_EXE 指定产物后重试。")
+            sys.exit(1)
         webview2_dir = _stage_webview2()
         iscc = _find_iscc(args.iscc)
         if iscc is None:

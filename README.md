@@ -35,7 +35,7 @@ Qoder is an agentic workbench for AI coding. Register Qoder through EOGEE's amba
 | **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment; built-in llama.cpp / Strata dual-engine switch (Strata uses the official signed update feed with upgrade / rollback / dry-run); Strata adds **one-click GGUF preparation** (trunk split / private pack / expert profile / MTP → run config, about a minute in our measurement) and **managed inference settings** in the style of the llama.cpp panel (edit in place, no JSON picking) |
 | **Task Dispatch** | Run any of the supported tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported |
 | **Notifications** | Two independent channels — phone push (ntfy) and desktop toasts — with remote answering of agent questions and permission approval from your phone |
-| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces. This machine can also enable its built-in host so others can control it across networks (Airhand encrypted channel) |
+| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces. This machine can also enable its built-in host so others can control it across networks, or open a remote desktop to other machines itself — Airhand encrypted channel with a built-in official relay |
 | **Interface language** | Switch the UI between Chinese and English from the `中 / EN` control at the bottom of the sidebar; the choice is persisted locally and defaults to your system language on first launch |
 
 ---
@@ -359,6 +359,12 @@ Device Networking page: paired devices and LAN-discovered devices in separate se
 - If the controlled side clicks "Reject", no connection is made; exceeding the guess limit (5 by default) voids the pairing session; every success, failure and rejection is recorded in the controlled side's audit log
 - Credentials of paired devices (tokens and certificate fingerprints) are stored locally encrypted with Windows DPAPI and are never returned in plain text through the API or files; a certificate fingerprint change is rejected, and the fingerprint can be reset from the Device Networking page to reconnect
 - The node runtime files (node.py / gen_cert.ps1 / an embedded python interpreter) ship with the a4agent installer into the install directory `node_runtime/` — zero dependencies on a fresh machine; you can also point the Device Networking page at a custom path (in development, the CrossDevice repo works directly)
+
+### Across-network remote desktop (Airhand)
+
+- The Device Networking page also connects **across the internet**: add the peer as a device, connect with its control code (pairing code on first use only — after that the code alone is enough) and the remote desktop opens in its **own window** with true fullscreen and a light theme; the session takes over control automatically on connect and falls back to view-only when takeover fails
+- A built-in **official relay** keeps it working out of the box with no server of your own. The official relay carries **signaling only**: if the encrypted data channel cannot establish a direct peer-to-peer path within 15 seconds (typical behind symmetric NAT / CGNAT), the session stops with a clear hint instead of streaming through the official relay; configure a **custom relay** in Settings to allow relayed video at your own bandwidth
+- The last control code is remembered for one-click reconnect; video presets cover 1080p / original resolution, 30/60/90/144 fps and 4/8/14/30 Mbps plus a custom bitrate (defaults: 1080p · 60 fps · 14 Mbps)
 
 ### Device Networking page: upload whitelist and staging folder
 

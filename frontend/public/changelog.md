@@ -1,33 +1,37 @@
-# a4agent v0.8.4（Strata 修复版：打包 / 代理 / 试启动门 / fixes for packaging, proxy and the trial start）
+# a4agent v0.8.5（跨网远控开箱即用：官方默认中继与远程桌面体验升级 / out-of-the-box cross-network remote desktop）
 
 **下载对应平台的安装包 / Download for your platform：**
 
-Windows：a4agent-setup-0.8.4.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+Windows：a4agent-setup-0.8.5.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
 
-Windows: a4agent-setup-0.8.4.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+Windows: a4agent-setup-0.8.5.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
 
-**v0.8.4 更新内容：**
+**v0.8.5 更新内容：**
 
-修复安装包缺少 Strata 预处理内置工具——0.8.3 现场发现 `make_profile.py` 未被 PyInstaller 打进包，模型预处理第三步直接报「退出码 2」。打包脚本现补齐该运行时资源，并把文件缺失处理为构建期硬性失败（不再静默），上游 MIT 许可证随包分发。
+跨网远控开箱即用——内置官方默认中继，新装用户无需自建服务器即可连接到互联网另一端的设备；设置里保留「官方默认 / 自定义中继」切换与一键恢复官方默认。
 
-修复更新源的代理解析——在只设置 `NO_PROXY`（未设 HTTP(S)_PROXY）的环境里，前端网络层会丢弃 Windows 系统代理，导致签名更新源查新与组件下载超时。现改为「显式代理 > 环境变量 > Windows 系统代理」的显式解析，`NO_PROXY` 只作绕过列表；设置页新增「网络代理（更新/下载）」，留空即自动。
+官方中继只承载信令——会话建立后数据面优先点对点直连（NAT 打洞），15 秒内仍未直连（对称 NAT / CGNAT 的典型场景）会中止会话并提示改用自定义中继；既不占用官方带宽，也避免停留在明显劣化的画面上。
 
-修复升级的试启动门对运行配置的硬依赖——尚未配置模型或制品不完整时，升级曾直接失败。现在按托管参数生成试启动配置；无法生成时跳过试启动并在进度详情中说明原因，升级照常完成并保留回滚（回滚同理）。
+远程桌面改为独立窗口——不再以弹窗呈现，连接对端后自动最大化打开；支持真全屏（隐藏自有工具栏，顶部只留半透明退出胶囊，Esc 可退），整体改用全站浅色语义配色。
 
-改进 Strata 推理设置——「KV 精度」改为与 llama.cpp 设置一致的下拉选择，与相邻输入框同高对齐。
+连接即控制，一键重连——连接成功自动接管鼠标键盘（接管失败自动降级为只读）；控制码自动记忆并带入下次连接，配对完成后只需控制码。
 
-质量门槛——后端全量 **1024** 测试通过；前端 TypeScript 类型检查与 vitest 通过、i18n 未命中 0（1404 条）；文件夹版构建核验 `_internal/backend/app/strata/assets/make_profile.py` 已随包。
+画质与带宽扩展——默认 1080p · 60 fps · 14 Mbps；帧率可选 30/60/90/144，码率 4/8/14/30 Mbps 或自定义 1–50 Mbps；分辨率支持 1080p 与原画（原画不缩放，按物理像素出图）。
 
-**What's new in v0.8.4:**
+质量门槛——后端全量 **1034** 测试通过；前端 TypeScript 类型检查与 vitest（**28**）通过、i18n 未命中 0（1417 条）；安装包核验跨网远控 sidecar 与被控端 host 均随包——构建脚本对缺失组件改为硬性失败，不再静默产出无远控组件的安装包。
 
-Fixed the installer missing Strata's bundled preparation tool — in the field, v0.8.3 shipped without `make_profile.py` inside PyInstaller's output, so the third preparation step failed with "exit code 2". The build now stages that runtime asset and fails hard when it is missing (no more silent skip); the upstream MIT license ships alongside.
+**What's new in v0.8.5:**
 
-Fixed proxy resolution for the update source — with only `NO_PROXY` set (no HTTP(S)_PROXY), the network layer dropped the Windows system proxy, so feed checks and component downloads timed out. Proxy handling is now explicit: configured proxy > environment variables > Windows system proxy, with `NO_PROXY` used only as the bypass list. A "Network proxy (updates/downloads)" field was added to settings; leave it empty to auto-detect.
+Cross-network remote desktop works out of the box — a built-in official relay lets fresh installs reach machines on the other side of the internet with no server of your own; Settings keeps the "official default / custom relay" switch and one-click restore.
 
-Fixed the upgrade trial start depending on an existing run config — upgrades used to fail when no model was configured or artifacts were incomplete. The trial config is now built from the managed parameters; when that is impossible the trial start is skipped with the reason shown in progress, and the upgrade completes normally with rollback preserved (same for rollback).
+The official relay carries signaling only — once the session is set up, the encrypted data plane prefers a direct peer-to-peer path (NAT hole punching); if no direct path appears within 15 seconds (typical behind symmetric NAT / CGNAT), the session stops with a hint to use a custom relay — protecting the official bandwidth and keeping you off a clearly degraded picture.
 
-Improved the Strata settings panel — "KV precision" is now a dropdown consistent with the llama.cpp panel, aligned with the neighbouring inputs.
+The remote desktop moved to its own window — no longer a modal: it opens maximized, supports true fullscreen (own toolbars hidden, a translucent exit pill at the top, Esc works), and follows the app-wide light theme tokens.
 
-Quality — full backend suite of **1024** tests green; frontend TypeScript check and vitest pass with zero i18n misses (1404 entries); the folder build confirms `_internal/backend/app/strata/assets/make_profile.py` is bundled.
+Connect and control, one-click reconnect — the session takes over mouse and keyboard automatically (falls back to view-only if takeover fails); the last control code is remembered and pre-filled, so after pairing the code alone is enough.
+
+Video presets expanded — defaults 1080p · 60 fps · 14 Mbps; fps 30/60/90/144, bitrate 4/8/14/30 Mbps or custom 1–50 Mbps; resolution 1080p or original (no downscaling, native pixels).
+
+Quality — full backend suite of **1034** tests green; frontend TypeScript check and vitest (**28**) pass with zero i18n misses (1417 entries); the installer is verified to carry both the remote-desktop sidecar and the controlled-side host — the build now fails hard when either component is missing instead of silently shipping an installer without remote-control support.
 
 **源码与说明 / Source and docs：** https://github.com/eogee/a4agent ｜ https://eogee.com/article/94
