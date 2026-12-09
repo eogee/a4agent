@@ -47,6 +47,20 @@ def test_pin_validation(tmp_path):
         cfg.save("r:1", "not-a-fingerprint")
 
 
+def test_host_auto_start_persists_and_survives_relay_save(tmp_path, monkeypatch):
+    """「允许远程控制」记忆：写入后跨实例可读，改中继不丢，关闭可清除。"""
+    _clear_env(monkeypatch)
+    path = tmp_path / "remote_config.json"
+    cfg = RemoteConfig(path)
+    assert cfg.load()["hostAutoStart"] is False
+    cfg.set_host_auto_start(True)
+    assert RemoteConfig(path).load()["hostAutoStart"] is True
+    cfg.save("127.0.0.1:4433", "AB" * 32)
+    assert RemoteConfig(path).load()["hostAutoStart"] is True
+    cfg.set_host_auto_start(False)
+    assert RemoteConfig(path).load()["hostAutoStart"] is False
+
+
 def test_official_default_applies_when_unconfigured(tmp_path, monkeypatch):
     """官方默认中继：文件与环境都为空时自动使用，并带上默认证书指纹。"""
     _clear_env(monkeypatch)

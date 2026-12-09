@@ -128,6 +128,7 @@
     "剪贴板同步不可用：本机剪贴板组件未能初始化": "Clipboard sync unavailable: the local clipboard component failed to start",
     "已开启剪贴板同步": "Clipboard sync enabled",
     "已关闭剪贴板同步": "Clipboard sync disabled",
+    "已记住开启状态：应用启动时会自动恢复被控端": "On state remembered: the host resumes automatically when the app starts",
     "对端可能已锁屏或休眠；请唤醒对端后重试": "The peer may be locked or asleep; wake it up and try again"
   },
   "patterns": [

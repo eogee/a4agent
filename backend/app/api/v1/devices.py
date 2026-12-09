@@ -928,6 +928,16 @@ def _audit_host_op(op: str, error=None) -> None:
     audit_host(op, code)
 
 
+def _persist_host_auto_start(on: bool) -> None:
+    """记住「允许远程控制」开关：应用启动时按此自动拉起被控端（写失败不阻塞启停）。"""
+    try:
+        from ...devices import remote_config
+
+        remote_config.get_config().set_host_auto_start(on)
+    except Exception:  # noqa: BLE001 - 设置落盘失败不影响本次启停
+        logger.warning("本机被控端自动启动设置写入失败", exc_info=True)
+
+
 def _host():
     from ...devices.host import get_manager
 
@@ -950,6 +960,7 @@ def host_start():
         _audit_host_op("host.start", e)
         _raise_host_error(e)
     _audit_host_op("host.start")
+    _persist_host_auto_start(True)
     return out
 
 
@@ -961,6 +972,7 @@ def host_stop():
         _audit_host_op("host.stop", e)
         _raise_host_error(e)
     _audit_host_op("host.stop")
+    _persist_host_auto_start(False)
     return out
 
 

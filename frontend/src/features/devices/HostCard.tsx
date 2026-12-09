@@ -129,6 +129,12 @@ export function HostCard({ status, busy, onToggle, onPairingReset, onPairingForg
         {t("开启后，对方在「远程桌面」里输入本机的控制码即可连接；配对码只在首次连接或对端重置身份后需要")}
       </p>
 
+      {running ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("已记住开启状态：应用启动时会自动恢复被控端")}
+        </p>
+      ) : null}
+
       {!configured ? (
         <div className="mt-3 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
           {t("尚未配置 Airhand 中转服务器：请先在任意设备的「远程桌面」连接对话框中填写中继地址与证书指纹，本机被控端才能上线")}

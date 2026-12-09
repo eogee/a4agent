@@ -39,10 +39,14 @@ def test_host_status(monkeypatch):
 def test_host_start_stop(monkeypatch):
     manager = FakeManager()
     monkeypatch.setattr(devices_api, "_host", lambda: manager)
+    persisted = []
+    monkeypatch.setattr(devices_api, "_persist_host_auto_start", persisted.append)
     assert devices_api.host_start()["state"] == "running"
     out = devices_api.host_stop()
     assert out["stopped"] is True
     assert manager.stopped == 1
+    # 开关状态随启停落盘：应用重启后据此自动拉起被控端
+    assert persisted == [True, False]
 
 
 def test_host_codes(monkeypatch):
@@ -57,7 +61,11 @@ def test_host_error_mapping(monkeypatch):
             raise HostError("RELAY_NOT_CONFIGURED", "尚未配置 Airhand 中转服务器", 409)
 
     monkeypatch.setattr(devices_api, "_host", lambda: Boom())
+    persisted = []
+    monkeypatch.setattr(devices_api, "_persist_host_auto_start", persisted.append)
     with pytest.raises(HTTPException) as err:
         devices_api.host_start()
     assert err.value.status_code == 409
     assert err.value.detail["code"] == "RELAY_NOT_CONFIGURED"
+    # 启动失败不改记忆状态
+    assert persisted == []

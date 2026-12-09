@@ -110,6 +110,24 @@ def create_app() -> FastAPI:
     threading.Thread(target=_auto_start_device_runtime, daemon=True,
                      name="device-runtime-autostart").start()
 
+    # 跨网远控被控端：remote_config.json 的 host_auto_start 为 true 时应用启动即拉起
+    # （设备页「允许远程控制」点过一次就长期生效；停止开关会同时落盘为 false）。
+    # 放后台线程：启动含 relay 上线等待（最长 15 秒），不阻塞应用启动。
+    def _auto_start_remote_host() -> None:
+        try:
+            from .devices import remote_config
+
+            cfg = remote_config.get_config().load()
+            if cfg.get("hostAutoStart") and cfg.get("relay"):
+                from .devices.host import get_manager
+
+                get_manager().start()
+        except Exception:  # noqa: BLE001 - 自动拉起失败不影响应用启动
+            pass
+
+    threading.Thread(target=_auto_start_remote_host, daemon=True,
+                     name="remote-host-autostart").start()
+
     # 退出收尾：停发现监听与 node 守护（dev/浏览器运行态；桌面壳退出路径
     # 另有 os._exit，需在 desktop.py 回收序列加一行 node_proc 守护 stop）
     import atexit
@@ -166,6 +184,17 @@ def create_app() -> FastAPI:
     # WorkBuddy 会话雷达：该端的提问面板不触发 hook（作答后才调），改读会话记录
     from . import workbuddy_listen
     workbuddy_listen.start()
+
+    # 上一次运行（崩溃/强杀/升级重启）遗留的排队/执行中任务行：新进程的线程池
+    # 是空的，它们永远不会被收尾。必须在循环调度启动之前清扫——_active_run 会把
+    # 僵尸 running 行当成「上一轮未结束」，导致该循环永久 skip。
+    from . import task_runner
+    try:
+        swept_tasks = task_runner.sweep_orphans()
+        if swept_tasks:
+            logger.info("残留任务清扫：%s 条非终态任务行已落为失败", swept_tasks)
+    except Exception:  # noqa: BLE001 - 清扫异常不得阻断启动
+        logger.exception("残留任务清扫失败（已忽略）")
 
     # 循环任务调度：到点拉起目标 CLI 的无头模式（仅应用运行时调度，关窗即停）
     from . import loop_scheduler

@@ -42,6 +42,8 @@ class RemoteConfig:
             "hasDefault": bool(default_relay),
             "defaultRelay": default_relay,
             "defaultPin": default_pin,
+            # 「允许远程控制」记得住：应用启动时据此自动拉起本机被控端
+            "hostAutoStart": bool(doc.get("host_auto_start")),
         }
 
     def save(self, relay: str, relay_pin: str = "") -> dict:
@@ -49,7 +51,17 @@ class RemoteConfig:
         pin = (relay_pin or "").strip().lower()
         if pin and len(pin) != 64:
             raise ValueError("证书指纹必须是 64 位十六进制")
-        atomic_write_doc(self.path, {"relay": relay, "relay_pin": pin}, "json")
+        # 合并写：保留 host_auto_start 等本类不直接管理的键
+        doc = read_doc(self.path, "json")
+        doc.update({"relay": relay, "relay_pin": pin})
+        atomic_write_doc(self.path, doc, "json")
+        return self.load()
+
+    def set_host_auto_start(self, on: bool) -> dict:
+        """记住「允许远程控制」的开关状态（应用启动时据此自动拉起被控端）。"""
+        doc = read_doc(self.path, "json")
+        doc["host_auto_start"] = bool(on)
+        atomic_write_doc(self.path, doc, "json")
         return self.load()
 
 
