@@ -60,10 +60,12 @@ pub struct Session {
     pub host_key: String,
     pub safety: String,
     pub path: String,
-    pub started_at: f64,
-    pub settings: QualitySettings,
     pub state: Mutex<String>,
     pub ui: Arc<UiSession>,
+    /// 本机剪贴板同步的形态：`desktop`（sidecar 内已启用）/ `browser`（组件初始化失败的回退态）
+    pub clipboard_mode: &'static str,
+    /// 该会话当前是否同步剪贴板（连接参数与 `/control/clipboard` 开关）
+    pub clipboard: Mutex<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -415,21 +417,6 @@ impl App {
         lease
     }
 
-    pub fn lease_of(&self, sid: u32) -> Lease {
-        let now = Self::now();
-        let mut leases = self.leases.lock().unwrap();
-        match leases.get(&sid) {
-            Some(l) if !l.expired(now) => l.clone(),
-            _ => Lease {
-                sid,
-                holder: "none".into(),
-                session_id: String::new(),
-                expires_at: 0.0,
-                preempted: false,
-            },
-        }
-    }
-
     /// 输入控制权检查：人接管时 AI 键鼠被拒；只读观察者不取得操作权
     pub fn check_input(&self, sid: u32, actor: &str, session_id: &str) -> Result<Lease, String> {
         let mut leases = self.leases.lock().unwrap();
@@ -497,6 +484,9 @@ pub struct ConnectReq {
     pub host_key: Option<String>,
     #[serde(default)]
     pub settings: Option<ConnectSettings>,
+    /// 是否同步本机剪贴板（缺省 true，对应 D1「默认开」）
+    #[serde(default)]
+    pub clipboard_sync: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]

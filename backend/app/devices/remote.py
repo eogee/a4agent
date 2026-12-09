@@ -397,6 +397,9 @@ class RemoteService:
             req["hostKey"] = binding["hostKey"]
         if isinstance(body.get("settings"), dict):
             req["settings"] = body["settings"]
+        # 剪贴板同步（契约：缺省 true，对应 D1「默认开」）：由 sidecar 在本机同步文本与文件
+        sync = body.get("clipboardSync")
+        req["clipboardSync"] = True if sync is None else bool(sync)
         try:
             data = self.client().request("POST", "/control/connect", req, timeout=40)
         except SidecarError as e:
@@ -421,6 +424,8 @@ class RemoteService:
             "uiToken": ui["token"],
             "uiUrl": ui["uiUrl"],
             "role": "viewer",
+            # 本机剪贴板同步形态：desktop（sidecar 内已启用）/ browser（组件初始化失败的回退态）
+            "clipboardMode": str(data.get("clipboardMode") or "browser"),
             # 官方默认中继只承载信令：前端据此在“打洞失败/数据面走中继”时限时中止会话
             "officialRelay": bool(cfg.get("official")),
         }
@@ -483,6 +488,25 @@ class RemoteService:
         return {"disconnected": True}
 
     # ---------- 控制权 ----------
+
+    def set_clipboard(self, name: str, sid: int, enabled: bool) -> dict:
+        """会话内开关本机剪贴板同步（sidecar `POST /control/clipboard`）。
+
+        只动开关，不碰剪贴板内容；审计只记「开/关」与结果码。
+        """
+        entry = self.store.get(name)
+        if entry is None:
+            raise SidecarError("NOT_FOUND", f"设备「{name}」不存在", 404)
+        op = "clipboard.on" if enabled else "clipboard.off"
+        try:
+            data = self.client().request(
+                "POST", "/control/clipboard",
+                {"sid": int(sid), "enabled": bool(enabled)}, timeout=10)
+        except SidecarError as e:
+            self._audit(entry, "human", "", 0, op, e.code, 0)
+            raise
+        self._audit(entry, "human", "", 0, op, "", 0)
+        return {"ok": True, "enabled": bool(data.get("enabled", enabled))}
 
     def takeover(self, name: str, sid: int, session_id: str = "") -> dict:
         entry = self.store.get(name)

@@ -829,6 +829,22 @@ def remote_disconnect(name: str, body: dict):
         _raise_remote_error(e)
 
 
+@router.post("/{name}/remote/clipboard")
+def remote_clipboard(name: str, body: dict):
+    """会话内开关本机剪贴板同步（契约：body {"sid": int, "enabled": bool}）。"""
+    _remote_entry(name)
+    sid = body.get("sid")
+    enabled = body.get("enabled")
+    if sid is None or enabled is None:
+        raise HTTPException(400, {"message": "缺少 sid 或 enabled", "code": "BAD_REQUEST"})
+    try:
+        return _remote().set_clipboard(name, int(sid), bool(enabled))
+    except (TypeError, ValueError):
+        raise HTTPException(400, {"message": "sid 必须是整数", "code": "BAD_REQUEST"})
+    except Exception as e:  # noqa: BLE001
+        _raise_remote_error(e)
+
+
 @router.post("/{name}/remote/takeover")
 def remote_takeover(name: str, body: dict):
     _remote_entry(name)

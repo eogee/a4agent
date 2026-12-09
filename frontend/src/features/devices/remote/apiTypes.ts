@@ -55,6 +55,18 @@ export interface RemoteStatusView {
   history: RemoteHistoryView[];
 }
 
+/** 连接请求体（POST /devices/{name}/remote/connect）。 */
+export interface RemoteConnectInput {
+  code: string;
+  pairing?: string;
+  settings?: { width: number; height: number; fps: number; bitrateKbps: number };
+  /**
+   * 剪贴板同步（缺省 true，决策 D1）：开启后粘贴按键转发给对端、由对端剪贴板出文本；
+   * 关闭则维持 0.8.5 的本地文本注入路径（决策 D2）。
+   */
+  clipboardSync?: boolean;
+}
+
 export interface RemoteConnectResult {
   sid: number;
   hostKey: string;
@@ -69,6 +81,14 @@ export interface RemoteConnectResult {
   sessionId?: string;
   /** true=官方默认中继：只承载信令，数据面未直连时会话会被前端中止 */
   officialRelay?: boolean;
+  /** desktop=sidecar 内剪贴板同步已启用；browser=本机剪贴板组件初始化失败的回退态（开关须禁用） */
+  clipboardMode?: "desktop" | "browser";
+}
+
+/** 会话内切换剪贴板同步（POST /devices/{name}/remote/clipboard）。 */
+export interface RemoteClipboardState {
+  ok: boolean;
+  enabled: boolean;
 }
 
 export interface RemoteLease {

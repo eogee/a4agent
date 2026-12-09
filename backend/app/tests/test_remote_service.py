@@ -152,6 +152,79 @@ def test_connect_remembers_control_code(env):
     assert env.store.airhand_of("PC-A")["lastCode"] == "123456"
 
 
+# ---------------- 剪贴板同步（契约：clipboardSync 缺省 true / clipboardMode） ----------------
+
+def test_connect_passes_clipboard_sync(env):
+    _connect_ok(env)
+    env.svc.connect("PC-A", {"code": "123456", "clipboardSync": False})
+    body = [b for (m, p, b) in env.fake.calls if p == "/control/connect"][0]
+    assert body["clipboardSync"] is False
+
+
+def test_connect_clipboard_sync_defaults_true(env):
+    _connect_ok(env)
+    env.svc.connect("PC-A", {"code": "123456"})
+    body = [b for (m, p, b) in env.fake.calls if p == "/control/connect"][0]
+    assert body["clipboardSync"] is True
+
+
+def test_connect_exposes_clipboard_mode(env):
+    env.fake.responses["/control/connect"] = {
+        "sid": 3, "hostKey": HOST_KEY, "safety": "051-537", "path": "relay",
+        "clipboardMode": "desktop"}
+    env.fake.responses["/control/ui-token"] = {
+        "token": "t" * 64, "sid": 3, "role": "viewer", "expiresAt": 99}
+    out = env.svc.connect("PC-A", {"code": "123456"})
+    assert out["clipboardMode"] == "desktop"
+    # 组件初始化失败的回退态原样透传
+    env.fake.responses["/control/connect"] = {
+        "sid": 4, "hostKey": HOST_KEY, "safety": "051-537", "path": "relay",
+        "clipboardMode": "browser"}
+    out = env.svc.connect("PC-A", {"code": "123456"})
+    assert out["clipboardMode"] == "browser"
+
+
+def test_connect_clipboard_mode_defaults_to_browser(env):
+    # 旧 sidecar 不带 clipboardMode：按回退态处理（前端据此禁用开关）
+    _connect_ok(env)
+    out = env.svc.connect("PC-A", {"code": "123456"})
+    assert out["clipboardMode"] == "browser"
+
+
+def test_set_clipboard_switch_and_audit(env):
+    env.fake.responses["/control/clipboard"] = {"ok": True, "enabled": False}
+    out = env.svc.set_clipboard("PC-A", 3, False)
+    assert out == {"ok": True, "enabled": False}
+    body = [b for (m, p, b) in env.fake.calls if p == "/control/clipboard"][0]
+    assert body == {"sid": 3, "enabled": False}
+    assert any(e["kind"] == "audit" and e["op"] == "clipboard.off"
+               and e["code"] == "" for e in env.events)
+
+
+def test_set_clipboard_unknown_device_is_404(env):
+    with pytest.raises(SidecarError) as ei:
+        env.svc.set_clipboard("PC-B", 3, True)
+    assert ei.value.code == "NOT_FOUND" and ei.value.status == 404
+
+
+def test_set_clipboard_session_missing_is_404(env):
+    env.fake.responses["/control/clipboard"] = SidecarError(
+        "SESSION_NOT_FOUND", "会话不存在或已结束", 404)
+    with pytest.raises(SidecarError) as ei:
+        env.svc.set_clipboard("PC-A", 9, True)
+    assert ei.value.status == 404 and ei.value.code == "SESSION_NOT_FOUND"
+    assert any(e["kind"] == "audit" and e["op"] == "clipboard.on"
+               and e["code"] == "SESSION_NOT_FOUND" for e in env.events)
+
+
+def test_set_clipboard_sidecar_unavailable_is_502(env):
+    env.fake.responses["/control/clipboard"] = SidecarError(
+        "SIDECAR_UNAVAILABLE", "sidecar 连接失败", 502)
+    with pytest.raises(SidecarError) as ei:
+        env.svc.set_clipboard("PC-A", 3, True)
+    assert ei.value.status == 502 and ei.value.code == "SIDECAR_UNAVAILABLE"
+
+
 def test_bind_requires_explicit_confirm(env):
     with pytest.raises(SidecarError) as ei:
         env.svc.bind("PC-A", {"hostKey": HOST_KEY, "confirm": False})

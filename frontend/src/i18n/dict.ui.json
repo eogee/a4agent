@@ -118,7 +118,16 @@
     "已忘记已配对设备": "Paired devices forgotten",
     "复制失败，请手动选择": "Copy failed; select the text manually",
     "被控端已启动": "Host started",
-    "被控端已停止": "Host stopped"
+    "被控端已停止": "Host stopped",
+    "同步剪贴板（文本与文件双向复制粘贴）": "Sync clipboard (two-way copy/paste for text and files)",
+    "粘贴时由对端剪贴板出内容，本机复制的东西可直接在对端粘贴": "Paste is served by the peer's clipboard, so anything copied here can be pasted there",
+    "关闭后粘贴仍在本机处理，对端剪贴板收不到任何内容": "When off, paste is handled locally and the peer's clipboard receives nothing",
+    "剪贴板同步": "Clipboard sync",
+    "剪贴板同步：已开启": "Clipboard sync: on",
+    "剪贴板同步：已关闭": "Clipboard sync: off",
+    "剪贴板同步不可用：本机剪贴板组件未能初始化": "Clipboard sync unavailable: the local clipboard component failed to start",
+    "已开启剪贴板同步": "Clipboard sync enabled",
+    "已关闭剪贴板同步": "Clipboard sync disabled"
   },
   "patterns": [
     [
@@ -160,6 +169,10 @@
     [
       "中转：{0}",
       "Relay: {0}"
+    ],
+    [
+      "{0}（点击切换）",
+      "{0} (click to switch)"
     ]
   ]
 }

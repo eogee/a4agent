@@ -20,7 +20,7 @@ export PATH="$USERPROFILE/.cargo/bin:$PATH"
 export CARGO_TARGET_DIR="C:/ProgramMine/a4agent-airhand/docs/tmp-verify/sidecar-target"   # 产物留在被忽略目录，不进仓库
 cd backend/app/airhand_sidecar
 cargo build --release          # 产出 $CARGO_TARGET_DIR/release/airhand-sidecar.exe
-cargo test                     # 单元测试（令牌/租约/确认格式/Origin）
+cargo test                     # 单元测试（令牌/租约/确认格式/Origin/输入解析/设置映射/剪贴板清单与过滤）
 ```
 
 打包：`build.py --installer` 会把可执行文件暂存到 `build/airhand_sidecar/` 并随安装包装到
@@ -44,8 +44,11 @@ airhand-sidecar.exe --relay <host:port> [--relay-pin <64hex>] \
 ## 本地接口（回环）
 
 - `/control/*`（`Authorization: Bearer <A4AGENT_SIDECAR_TOKEN>`）：
-  `GET status`、`POST connect|disconnect|lease|ui-token|ui-token/revoke|device`。
+  `GET status`、`POST connect|disconnect|lease|ui-token|ui-token/revoke|device|clipboard`。
   业务请求按 `(sid, reqId)` 去重；结果未知返回 202 `RESULT_UNKNOWN`（契约 §1 幂等）。
+  - `connect` 体可带 `clipboardSync`（缺省 true）；响应带 `clipboardMode`：`desktop`（本机剪贴板由
+    sidecar 同步文本与文件）/ `browser`（剪贴板组件初始化失败的回退态，会话本身不受影响）。
+  - `clipboard` 体为 `{"sid":<int>,"enabled":<bool>}`：会话内开关本机剪贴板同步。
 - `/ui`（WebSocket，`?token=<会话令牌>`，Origin 仅回环或白名单）：
   服务→界面：`sid u32 LE | 媒体包` 二进制 + `ready/event/inputRejected/lagged` 文本；
   界面→服务：`1u8|sid|seq|第几路` 帧确认 + `input/settings/keyframe/view/display/audio/releaseAll` 命令。

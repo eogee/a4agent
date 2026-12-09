@@ -9,6 +9,8 @@ export interface RemoteWindowSession {
   sessionId: string;
   sid: number;
   officialRelay: boolean;
+  /** 剪贴板同步模式：browser=sidecar 侧剪贴板组件初始化失败，工作区的同步开关须禁用 */
+  clipboardMode?: "desktop" | "browser";
 }
 
 function keyOf(device: string): string {

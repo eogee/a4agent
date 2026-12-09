@@ -33,6 +33,7 @@ export function RemoteWindowPage({ deviceName }: { deviceName: string }) {
     role: session.role,
     sessionId: session.sessionId,
     officialRelay: session.officialRelay,
+    clipboardMode: session.clipboardMode,
   };
 
   return (

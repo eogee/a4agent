@@ -23,3 +23,23 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "io-std", "signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# 剪贴板文本与「复制的文件」（与上游 client/src-tauri 同版本、同 feature 口径）
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# #[implement] 展开的代码直接引用 windows_core（剪贴板里的虚拟文件：IDataObject、IStream）
+windows-core = "0.62"
+# 只开剪贴板用到的部分（序号、全局内存、OLE 剪贴板、外壳的 FILEDESCRIPTORW/FILECONTENTS）
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }

@@ -4,12 +4,20 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 
 import type { DeviceEntry } from "../types";
-import type { RemoteConfigView, RemoteConnectResult, RemoteStatusView, RemoteTakeoverResult } from "./apiTypes";
+import type {
+  RemoteConfigView,
+  RemoteConnectInput,
+  RemoteConnectResult,
+  RemoteStatusView,
+  RemoteTakeoverResult,
+} from "./apiTypes";
+import { readClipboardSyncPref, writeClipboardSyncPref } from "./clipboardPref";
 import { remoteErrorText } from "./errors";
 
 interface Props {
@@ -38,6 +46,8 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
   const [configBusy, setConfigBusy] = useState(false);
   // 已配置时仍允许改中继（官方默认 / 自定义切换）
   const [editingConfig, setEditingConfig] = useState(false);
+  // 剪贴板同步：默认开，记住上次选择（决策 D1）
+  const [clipboardSync, setClipboardSync] = useState(readClipboardSyncPref);
 
   const load = useCallback(() => {
     apiGet<RemoteStatusView>(`/devices/${encodeURIComponent(device.name)}/remote/status`)
@@ -111,14 +121,17 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
     setBusy(true);
     setError(null);
     try {
+      writeClipboardSyncPref(clipboardSync);
+      const body: RemoteConnectInput = {
+        code: code.trim(),
+        pairing: pairing.trim() || undefined,
+        settings: { width: 1920, height: 1080, fps: 60, bitrateKbps: 14000 },
+        clipboardSync,
+      };
       const result = await apiSend<RemoteConnectResult>(
         `/devices/${encodeURIComponent(device.name)}/remote/connect`,
         "POST",
-        {
-          code: code.trim(),
-          pairing: pairing.trim() || undefined,
-          settings: { width: 1920, height: 1080, fps: 60, bitrateKbps: 14000 },
-        },
+        body,
       );
       if (result.bindingRequired) {
         setPending(result);
@@ -306,6 +319,22 @@ export function ConnectRemoteDialog({ open, device, onClose, onConnected }: Prop
                 {t("重置此设备的身份信任，重新配对")}
               </Button>
             ) : null}
+            <div className="flex items-start justify-between gap-3 rounded-md bg-muted/50 px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-xs text-foreground">{t("同步剪贴板（文本与文件双向复制粘贴）")}</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  {clipboardSync
+                    ? t("粘贴时由对端剪贴板出内容，本机复制的东西可直接在对端粘贴")
+                    : t("关闭后粘贴仍在本机处理，对端剪贴板收不到任何内容")}
+                </div>
+              </div>
+              <Switch
+                checked={clipboardSync}
+                onCheckedChange={setClipboardSync}
+                aria-label={t("剪贴板同步")}
+                className="mt-1"
+              />
+            </div>
             <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               {status?.sidecar.state === "ready"
                 ? t("远程控制服务已就绪")

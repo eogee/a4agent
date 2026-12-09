@@ -1,21 +1,23 @@
 // 远程桌面工作区（独立窗口）：真实画面（浏览器直连 sidecar + WebCodecs）、输入、控制权与状态覆盖。
 // 不嵌入上游控制台、不使用原生弹窗；画面包格式见 airhand-proto/src/media.rs。
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
-import { Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling } from "lucide-react";
+import { ClipboardCopy, Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useI18n } from "@/i18n";
 import { apiSend, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 import type { DeviceEntry } from "../types";
-import type { RemoteConnectResult, RemoteTakeoverResult } from "./apiTypes";
+import type { RemoteClipboardState, RemoteConnectResult, RemoteTakeoverResult } from "./apiTypes";
+import { readClipboardSyncPref, writeClipboardSyncPref } from "./clipboardPref";
 import { remoteErrorText } from "./errors";
-import { isPasteShortcut, mouseUpEvents } from "./input";
+import { shouldSwallowPasteKey, mouseUpEvents } from "./input";
 import { buttonName, normalizePoint } from "./media";
 import { useRemoteDesktop } from "./useRemoteDesktop";
 
@@ -56,6 +58,11 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [takingOver, setTakingOver] = useState(false);
+  // 剪贴板同步：clipboardMode=browser 表示 sidecar 侧剪贴板组件初始化失败，开关不可用
+  const clipboardAvailable = session.clipboardMode !== "browser";
+  const [clipboardSync, setClipboardSync] = useState(() => clipboardAvailable && readClipboardSyncPref());
+  const [clipboardBusy, setClipboardBusy] = useState(false);
+  const syncEnabled = clipboardAvailable && clipboardSync;
   const lastRejected = useRef<string>("");
   // 桌面壳（pywebview）内 requestFullscreen 不会放大 WinForms 宿主窗口，
   // 优先走原生窗口全屏桥；浏览器形态仍然回退到 Fullscreen API。
@@ -221,8 +228,9 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     const onKeyDown = (event: KeyboardEvent) => {
       lastKeyAt.current = performance.now();
       if (event.isComposing || isFormTarget(event.target)) return;
-      // Ctrl/Cmd+V、Shift+Insert 不转发：文本由 onPaste 单路发送，转发物理键会让对端双重粘贴
-      if (isPasteShortcut(event)) return;
+      // 剪贴板同步关闭时 Ctrl/Cmd+V、Shift+Insert 不转发：文本由 onPaste 单路发送，
+      // 转发物理键会让对端双重粘贴；同步开启则照常转发，由对端剪贴板出内容（决策 D2）
+      if (shouldSwallowPasteKey(syncEnabled, event)) return;
       if (event.key === "Escape") {
         // 桌面壳原生全屏下 Esc 先退出全屏（并释放按键），不再直接关闭工作区
         if (nativeFsRef.current) {
@@ -253,7 +261,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
         }
         return;
       }
-      if (isPasteShortcut(event)) return;
+      if (shouldSwallowPasteKey(syncEnabled, event)) return;
       if (["F5", "F11", "F12"].includes(event.key)) return;
       event.preventDefault();
       pressedKeys.current.delete(event.code);
@@ -272,7 +280,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll]);
+  }, [close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll, syncEnabled]);
 
   // 断线/被对端结束/角色切换：清空本地按下镜像。按键的物理释放由 host 侧兜底
   // （sidecar 在 UI WS 结束时发 ReleaseAll，见 phase6_input_edges.md 第 6 项）
@@ -391,6 +399,32 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const retry = () => {
     desktop.connect(session.uiUrl, state.role, state.sessionId, Boolean(session.officialRelay));
   };
+
+  // 会话内切换剪贴板同步：即时调后端，成功才改本地状态；选择同时记进 localStorage
+  const toggleClipboard = async () => {
+    if (!clipboardAvailable || clipboardBusy || state.sid === null) return;
+    const next = !clipboardSync;
+    setClipboardBusy(true);
+    try {
+      const result = await apiSend<RemoteClipboardState>(
+        `/devices/${encodeURIComponent(device.name)}/remote/clipboard`,
+        "POST",
+        { sid: state.sid, enabled: next },
+      );
+      setClipboardSync(Boolean(result.enabled));
+      writeClipboardSyncPref(Boolean(result.enabled));
+      toast(result.enabled ? t("已开启剪贴板同步") : t("已关闭剪贴板同步"));
+    } catch (e) {
+      toast(remoteErrorText(codeOf(e), errorMessage(e, fmt)));
+    } finally {
+      setClipboardBusy(false);
+    }
+  };
+
+  const clipboardLabel = t(syncEnabled ? "剪贴板同步：已开启" : "剪贴板同步：已关闭");
+  const clipboardTip = clipboardAvailable
+    ? fmt("{0}（点击切换）", clipboardLabel)
+    : t("剪贴板同步不可用：本机剪贴板组件未能初始化");
 
   const describeError = (text: string): string => {
     const prefix = "codec-unsupported:";
@@ -536,6 +570,28 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             <Scaling className="mr-1 size-3.5" aria-hidden />
             {fitMode === "contain" ? t("适应窗口") : t("原始比例")}
           </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className={cn("inline-flex", !clipboardAvailable && "cursor-not-allowed")}>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="outline"
+                  aria-label={clipboardTip}
+                  aria-pressed={syncEnabled}
+                  disabled={!clipboardAvailable || clipboardBusy}
+                  className={cn(
+                    !clipboardAvailable && "pointer-events-none opacity-50",
+                    syncEnabled && "border-emerald-500/40 text-emerald-700",
+                  )}
+                  onClick={() => void toggleClipboard()}
+                >
+                  <ClipboardCopy className="size-3.5" aria-hidden />
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{clipboardTip}</TooltipContent>
+          </Tooltip>
           <Button
             type="button"
             size="icon-xs"
@@ -616,6 +672,11 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
               if (e.data) desktop.sendInput([{ type: "text", text: e.data }]);
             }}
             onPaste={(e) => {
+              // 同步开启：粘贴快捷键已转发给对端，内容由对端剪贴板出，本地不再注入文本（避免双路粘贴）
+              if (syncEnabled) {
+                e.preventDefault();
+                return;
+              }
               const text = e.clipboardData.getData("text");
               if (text) {
                 desktop.sendInput([{ type: "text", text }]);

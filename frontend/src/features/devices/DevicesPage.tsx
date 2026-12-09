@@ -671,6 +671,7 @@ export function DevicesPage() {
               sessionId: result.sessionId || "",
               sid: result.sid,
               officialRelay: Boolean(result.officialRelay),
+              clipboardMode: result.clipboardMode,
             }).then((ok) => {
               if (ok) return;
               toast(t("无法打开远程桌面窗口"));

@@ -30,6 +30,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/control/ui-token", post(ui_token))
         .route("/control/ui-token/revoke", post(ui_token_revoke))
         .route("/control/device", post(device))
+        .route("/control/clipboard", post(clipboard_sync))
         .route("/ui", get(crate::ui::upgrade))
         .with_state(app)
 }
@@ -103,11 +104,16 @@ async fn connect(
     opts.host_key = req.host_key.filter(|k| !k.trim().is_empty());
     opts.settings = quality.quality();
     opts.audio = false;
-    match app
-        .svc
-        .connect(&req.code, opts, ui.clone(), Frontend::Browser)
-        .await
-    {
+    // 本机剪贴板由 sidecar 同步（桌面前端）；组件起不来就回退浏览器前端，会话不受影响
+    let sync = req.clipboard_sync.unwrap_or(true);
+    let (frontend, clipboard_mode) = match crate::start_clipboard(sync) {
+        Ok(frontend) => (frontend, "desktop"),
+        Err(e) => {
+            tracing::warn!(error = %e, "本机剪贴板组件初始化失败，回退浏览器前端");
+            (Frontend::Browser, "browser")
+        }
+    };
+    match app.svc.connect(&req.code, opts, ui.clone(), frontend).await {
         Ok(info) => {
             ui.sid.store(info.sid, std::sync::atomic::Ordering::Relaxed);
             ui.attach(&app);
@@ -117,10 +123,10 @@ async fn connect(
                 host_key: info.host_key.clone(),
                 safety: info.safety.clone(),
                 path: "relay".into(),
-                started_at: App::now(),
-                settings: quality.quality(),
                 state: Mutex::new("connected".into()),
                 ui,
+                clipboard_mode,
+                clipboard: Mutex::new(sync),
             });
             app.sessions
                 .lock()
@@ -131,11 +137,53 @@ async fn connect(
                 "hostKey": info.host_key,
                 "safety": info.safety,
                 "path": "relay",
+                "clipboardMode": clipboard_mode,
             }))
             .into_response()
         }
         Err(p) => err(crate::problem_code(&p), p.to_string()),
     }
+}
+
+#[derive(Deserialize)]
+struct ClipboardReq {
+    sid: u32,
+    enabled: bool,
+}
+
+/// 会话内开关本机剪贴板同步（`Command::ClipboardSync`，鉴权与既有 `/control/*` 相同）
+async fn clipboard_sync(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(req): Json<ClipboardReq>,
+) -> Response {
+    require_auth!(app, headers);
+    let session = app.sessions.lock().unwrap().get(&req.sid).cloned();
+    let Some(session) = session else {
+        return err("SESSION_NOT_FOUND", "会话不存在或已结束");
+    };
+    // 组件初始化失败的回退态：本机剪贴板同步不可用（会话本身照常）
+    if session.clipboard_mode != "desktop" {
+        return Json(json!({
+            "ok": true,
+            "enabled": false,
+            "clipboardMode": "browser",
+        }))
+        .into_response();
+    }
+    if let Err(p) = app.svc.command(Command::ClipboardSync {
+        sid: req.sid,
+        enabled: req.enabled,
+    }) {
+        return err(crate::problem_code(&p), p.to_string());
+    }
+    *session.clipboard.lock().unwrap() = req.enabled;
+    Json(json!({
+        "ok": true,
+        "enabled": req.enabled,
+        "clipboardMode": "desktop",
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]

@@ -9,6 +9,8 @@
 //! 控制令牌由环境变量 `A4AGENT_SIDECAR_TOKEN` 给出；stdin 关闭（后端退出）时进程退出。
 
 mod control;
+#[cfg(windows)]
+mod clipboard;
 mod state;
 mod ui;
 
@@ -18,12 +20,25 @@ use std::time::Duration;
 
 use airhand_link::net::{LinkConfig, Trust, TrustStore};
 use airhand_link::secure::{self, Identity};
-use airhand_link::controller::ControllerService;
+use airhand_link::controller::{ControllerService, Frontend};
 use airhand_link::Problem;
 use state::{App, CliArgs};
 
 /// 协议版本：与后端握手用；不匹配时后端拒绝使用本 sidecar
 pub const PROTOCOL_VERSION: u32 = 1;
+
+/// 建会话用的桌面前端（本机剪贴板由 sidecar 同步）；失败时返回原因，
+/// 调用方回退 [`Frontend::Browser`]——会话本身不受影响
+#[cfg(windows)]
+fn start_clipboard(sync: bool) -> Result<Frontend, String> {
+    clipboard::start(sync)
+}
+
+/// 非 Windows：没有本机剪贴板同步实现，一律按浏览器前端处理
+#[cfg(not(windows))]
+fn start_clipboard(_sync: bool) -> Result<Frontend, String> {
+    Err("本机剪贴板同步仅支持 Windows".into())
+}
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
