@@ -88,6 +88,14 @@ fn parse_ack(b: &[u8]) -> Option<(u32, u8, u32)> {
     ))
 }
 
+/// 一条服务 → 界面的二进制帧：`sid u32 LE | 媒体包`
+fn framed(sid: u32, packet: &[u8]) -> Message {
+    let mut m = Vec::with_capacity(4 + packet.len());
+    m.extend_from_slice(&sid.to_le_bytes());
+    m.extend_from_slice(packet);
+    Message::Binary(m.into())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum UiCmd {
@@ -140,16 +148,19 @@ async fn run(app: Arc<App>, session: Arc<Session>, token: UiToken, socket: WebSo
         return;
     }
     // 新观看者：补确认（清掉被控端的在途帧窗口）、补发缓存的关键帧、再请求一个新的关键帧
-    let (keys, seqs) = session.ui.resume_for_viewer();
+    let (keys, seqs, cursors) = session.ui.resume_for_viewer();
     for (stream, seq) in seqs {
         let _ = app.svc.ack(sid, stream, seq);
         session.ui.note_ack(stream);
     }
     for key in keys {
-        let mut m = Vec::with_capacity(4 + key.len());
-        m.extend_from_slice(&sid.to_le_bytes());
-        m.extend_from_slice(&key);
-        if sink.send(Message::Binary(m.into())).await.is_err() {
+        if sink.send(framed(sid, &key)).await.is_err() {
+            return;
+        }
+    }
+    // 光标形状是"发了就只发引用"的：不补这些图像，新页面只收到 cached 引用，光标就一直停在默认形状
+    for cursor in cursors {
+        if sink.send(framed(sid, &cursor)).await.is_err() {
             return;
         }
     }

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use airhand_link::ServerState;
 use airhand_link::controller::{ControllerService, SessionEvent, SessionUi, UiClosed};
-use airhand_proto::session::QualitySettings;
+use airhand_proto::session::{CURSOR_SLOTS, QualitySettings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
@@ -157,16 +157,34 @@ impl ResultStore {
     }
 }
 
+/// 光标包的种类（头的第 1 个字节，见 `airhand_proto::media` 的表）
+const CURSOR_KIND: u8 = 2;
+/// 光标包头的 bit1：本包装着新形状的图像负载（bit2 是"用槽位里已有的形状"）
+const CURSOR_FLAG_SHAPE: u8 = 0x2;
+
+/// 光标包的头（只看前 3 个字节，不碰负载）：`(标志, 槽位)`；不是光标包时为 `None`
+fn cursor_header(packet: &[u8]) -> Option<(u8, u8)> {
+    (packet.len() >= 3 && packet[0] == CURSOR_KIND).then(|| (packet[1], packet[2]))
+}
+
 /// 控制端服务的界面回调：画面包与事件广播给所有 `/ui` 连接。
 ///
 /// 记住每一路最新的帧序号与最后一个关键帧：没有观看者时被控端的在途帧窗口会停住，
 /// 新观看者接入时先补确认、再请求关键帧，并把缓存的关键帧直接补发过去。
+///
+/// 光标同样要补：被控端对每个形状只投递一次图像，之后只发"用槽位里的形状"的引用。
+/// 所以按 `CURSOR_SLOTS` 个槽位各缓存最新一份带图像的光标包，
+/// 外加最近一个光标状态包，新观看者接入时先回放这些，界面才认得后面那些引用。
 pub struct UiSession {
     pub sid: AtomicU32,
     pub packets: broadcast::Sender<Vec<u8>>,
     pub events: broadcast::Sender<String>,
     pub last_seq: Mutex<HashMap<u8, u32>>,
     pub last_key: Mutex<HashMap<u8, Vec<u8>>>,
+    /// 每个光标槽位里最新的那一份"带图像"的光标包（整包，头 + RGBA 负载）
+    cursor_images: Mutex<HashMap<u8, Vec<u8>>>,
+    /// 最近一个光标状态包（可见性 / 换了哪个槽位）；任何光标包都更新它
+    cursor_state: Mutex<Option<Vec<u8>>>,
     /// 每一路最近一次界面转发的帧确认时刻（秒）：界面停止确认时 sidecar 替它确认，防止被控端
     /// 因“控制端停止确认”结束会话
     last_ack: Mutex<HashMap<u8, f64>>,
@@ -186,6 +204,8 @@ impl UiSession {
             events: broadcast::channel(256).0,
             last_seq: Mutex::default(),
             last_key: Mutex::default(),
+            cursor_images: Mutex::default(),
+            cursor_state: Mutex::default(),
             last_ack: Mutex::default(),
             app: Mutex::default(),
             results,
@@ -208,6 +228,51 @@ impl UiSession {
                 self.last_key.lock().unwrap().insert(h.stream, packet.to_vec());
             }
         }
+        self.remember_cursor(packet);
+    }
+
+    /// 光标包的缓存：带图像的包按槽位各留最新一份（槽位只有 `CURSOR_SLOTS` 个），
+    /// 任何光标包都更新"最近状态"。只看头的 3 个字节，不解负载
+    fn remember_cursor(&self, packet: &[u8]) {
+        let Some((flags, slot)) = cursor_header(packet) else {
+            return;
+        };
+        if flags & CURSOR_FLAG_SHAPE != 0 && slot < CURSOR_SLOTS {
+            self.cursor_images
+                .lock()
+                .unwrap()
+                .insert(slot, packet.to_vec());
+        }
+        *self.cursor_state.lock().unwrap() = Some(packet.to_vec());
+    }
+
+    /// 新观看者要补的光标：先按槽位顺序回放各槽的图像包，再补最近一个状态包。
+    /// 状态包本身就是最近那张新图时（带图像的包也是状态）不重复发
+    fn cursor_replay(&self) -> Vec<Vec<u8>> {
+        let mut images: Vec<(u8, Vec<u8>)> = self
+            .cursor_images
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(slot, packet)| (*slot, packet.clone()))
+            .collect();
+        // 槽位升序：回放顺序稳定（HashMap 的顺序不保证），方便排查
+        images.sort_by_key(|(slot, _)| *slot);
+        let state = self.cursor_state.lock().unwrap().clone();
+        let mut out: Vec<Vec<u8>> = Vec::with_capacity(images.len() + 1);
+        let mut state_included = false;
+        for (_, packet) in images {
+            if state.as_ref() == Some(&packet) {
+                state_included = true;
+            }
+            out.push(packet);
+        }
+        if let Some(state) = state {
+            if !state_included {
+                out.push(state);
+            }
+        }
+        out
     }
 
     /// 界面转发的确认
@@ -241,8 +306,9 @@ impl UiSession {
         }
     }
 
-    /// 新观看者接入时要补的东西：缓存的关键帧与每一路的最新序号（用于补确认）
-    pub fn resume_for_viewer(&self) -> (Vec<Vec<u8>>, Vec<(u8, u32)>) {
+    /// 新观看者接入时要补的东西：缓存的关键帧、每一路的最新序号（用于补确认）、
+    /// 以及光标回放包（见 [`Self::cursor_replay`]）
+    pub fn resume_for_viewer(&self) -> (Vec<Vec<u8>>, Vec<(u8, u32)>, Vec<Vec<u8>>) {
         let keys = self.last_key.lock().unwrap().values().cloned().collect();
         let seqs = self
             .last_seq
@@ -251,7 +317,7 @@ impl UiSession {
             .iter()
             .map(|(s, q)| (*s, *q))
             .collect();
-        (keys, seqs)
+        (keys, seqs, self.cursor_replay())
     }
 
     fn sid(&self) -> u32 {
@@ -567,5 +633,89 @@ mod tests {
         let h = random_hex(16);
         assert_eq!(h.len(), 32);
         assert!(h.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    /// 与 `airhand_proto::media::cursor_packet` 同格式：24 字节头（种类 2 | 标志 | 槽位 | 头长），
+    /// 带图像时头后面是 RGBA
+    fn cursor(slot: u8, image: Option<&[u8]>) -> Vec<u8> {
+        let mut p = vec![0u8; airhand_proto::media::HEADER_LEN];
+        p[0] = CURSOR_KIND;
+        p[1] = 0x1; // 可见
+        p[2] = slot;
+        p[3] = airhand_proto::media::HEADER_LEN as u8;
+        match image {
+            Some(rgba) => {
+                p[1] |= CURSOR_FLAG_SHAPE;
+                p.extend_from_slice(rgba);
+            }
+            None => p[1] |= 0x4, // 用槽位里已有的形状
+        }
+        p
+    }
+
+    fn empty_ui() -> UiSession {
+        UiSession::new(Arc::default(), Arc::default())
+    }
+
+    #[test]
+    fn cursor_replay_lists_images_then_the_latest_state() {
+        let ui = empty_ui();
+        let second = cursor(10, Some(&[1, 2, 3, 4]));
+        let first = cursor(3, Some(&[9, 9, 9, 9]));
+        let state = cursor(10, None);
+        ui.packet(second.clone()).unwrap();
+        ui.packet(first.clone()).unwrap();
+        ui.packet(state.clone()).unwrap();
+        let replay = ui.cursor_replay();
+        // 先各槽的图像（槽位升序 3、10），再最近的状态包
+        assert_eq!(replay, vec![first, second, state]);
+    }
+
+    #[test]
+    fn cursor_replay_keeps_only_the_newest_image_of_a_slot() {
+        let ui = empty_ui();
+        let old = cursor(5, Some(&[1, 1]));
+        let new = cursor(5, Some(&[2, 2]));
+        ui.packet(old).unwrap();
+        ui.packet(new.clone()).unwrap();
+        // 最近状态就是这张新图：状态包去重，只剩一份
+        let replay = ui.cursor_replay();
+        assert_eq!(replay, vec![new]);
+    }
+
+    #[test]
+    fn cursor_replay_of_an_empty_cache_is_empty() {
+        let ui = empty_ui();
+        assert!(ui.cursor_replay().is_empty());
+        // 画面包不进入光标缓存
+        let mut video = vec![0u8; airhand_proto::media::HEADER_LEN];
+        video[0] = 1;
+        video[3] = airhand_proto::media::HEADER_LEN as u8;
+        ui.packet(video).unwrap();
+        assert!(ui.cursor_replay().is_empty());
+    }
+
+    #[test]
+    fn a_state_packet_without_an_image_is_replayed() {
+        let ui = empty_ui();
+        let state = cursor(7, None);
+        ui.packet(state.clone()).unwrap();
+        assert_eq!(ui.cursor_replay(), vec![state]);
+    }
+
+    #[test]
+    fn cursor_cache_is_bounded_by_the_slot_count() {
+        let ui = empty_ui();
+        for slot in 0..CURSOR_SLOTS {
+            ui.packet(cursor(slot, Some(&[slot]))).unwrap();
+        }
+        // 超出槽位上限的（对方的版本更新、或者坏包）不占缓存
+        ui.packet(cursor(CURSOR_SLOTS, Some(&[0xff]))).unwrap();
+        let images = ui.cursor_images.lock().unwrap();
+        assert_eq!(images.len(), CURSOR_SLOTS as usize);
+        assert_eq!(
+            images.get(&(CURSOR_SLOTS - 1)),
+            Some(&cursor(CURSOR_SLOTS - 1, Some(&[CURSOR_SLOTS - 1])))
+        );
     }
 }

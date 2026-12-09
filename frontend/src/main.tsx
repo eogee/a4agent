@@ -21,8 +21,10 @@ if (remoteDevice) {
   root.render(
     <StrictMode>
       <I18nProvider>
-        <RemoteWindowPage deviceName={remoteDevice} />
-        <Toaster position="bottom-right" />
+        <TooltipProvider>
+          <RemoteWindowPage deviceName={remoteDevice} />
+          <Toaster position="bottom-right" />
+        </TooltipProvider>
       </I18nProvider>
     </StrictMode>,
   );

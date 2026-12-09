@@ -19,6 +19,7 @@ import { readClipboardSyncPref, writeClipboardSyncPref } from "./clipboardPref";
 import { remoteErrorText } from "./errors";
 import { shouldSwallowPasteKey, mouseUpEvents } from "./input";
 import { buttonName, normalizePoint } from "./media";
+import { qualityChanged, resolveMaxShort, type QualityTarget, type ResolutionMode } from "./resolution";
 import { useRemoteDesktop } from "./useRemoteDesktop";
 
 interface Props {
@@ -38,7 +39,7 @@ const BITRATE_PRESETS = ["4000", "8000", "14000", "30000"];
 export function RemoteDesktopView({ device, session, onExit }: Props) {
   const { t, fmt } = useI18n();
   const desktop = useRemoteDesktop(device.name);
-  const { state, canvasRef } = desktop;
+  const { state, canvasRef, sendQuality } = desktop;
   const contentRef = useRef<HTMLDivElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
   const hiddenInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -50,8 +51,12 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const [fitMode, setFitMode] = useState<"contain" | "actual">("contain");
   const [fps, setFps] = useState("60");
   const [bitrate, setBitrate] = useState("14000");
-  // 分辨率：1080p（短边封顶 1080）或原画（不缩放）
-  const [resolution, setResolution] = useState<"1080" | "native">("1080");
+  // 分辨率：自动（直连发原画、中转发 1080p）/ 1080p / 原画（手动选档后本会话固定）
+  const [resolution, setResolution] = useState<ResolutionMode>("auto");
+  // 最近一次下发的画质目标：sid 就绪（首次/重连）或有效目标变化时才重发
+  const lastQuality = useRef<QualityTarget | null>(null);
+  // 等待首帧超过 10s：提示对端可能锁屏或休眠（仅界面提示，不改协议）
+  const [waitingHint, setWaitingHint] = useState(false);
   // 自定义码率（Mbps，1–50）：预设之外的数值走内联输入
   const [customBitrate, setCustomBitrate] = useState(false);
   const [customMbps, setCustomMbps] = useState("14");
@@ -115,8 +120,9 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
 
   // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例。
   // 全屏一律按"适应窗口"铺满整个屏幕（远端桌面含任务栏完整可见），退出后恢复用户选择。
+  const contain = fullscreen || fitMode === "contain";
   const canvasStyle = useMemo(() => {
-    if (fullscreen || fitMode === "contain") {
+    if (contain) {
       return { maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto" };
     }
     return {
@@ -125,7 +131,33 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       maxWidth: "none",
       maxHeight: "none",
     };
-  }, [fullscreen, fitMode, state.videoSize]);
+  }, [contain, state.videoSize]);
+
+  // 画质统一下发：sid 就绪（首次/重连）或有效目标变化时才发一次，
+  // 避免 stats 每秒刷新时重复下发、也保证顶栏下拉与实际生效的档位一致。
+  useEffect(() => {
+    const sid = state.sid;
+    if (sid === null) return;
+    const target: QualityTarget = {
+      sid,
+      fps: Number(fps),
+      bitrateKbps: Number(bitrate),
+      maxShort: resolveMaxShort(resolution, state.stats?.direct),
+    };
+    if (!qualityChanged(lastQuality.current, target)) return;
+    lastQuality.current = target;
+    sendQuality(target.fps, target.bitrateKbps, target.maxShort);
+  }, [state.sid, state.stats?.direct, fps, bitrate, resolution, sendQuality]);
+
+  // 等待首帧超过 10s：对端可能已锁屏或休眠（首帧到达或离开等待态即清除）
+  useEffect(() => {
+    if (state.phase !== "waiting" || state.firstFrame) {
+      setWaitingHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setWaitingHint(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [state.phase, state.firstFrame]);
 
   const close = useCallback(async () => {
     if (nativeFsRef.current) await exitNativeFullscreen();
@@ -133,18 +165,16 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     onExit();
   }, [desktop, onExit, exitNativeFullscreen]);
 
-  // 自定义码率：1–50 Mbps 整数，非法值放弃本次输入
+  // 自定义码率：1–50 Mbps 整数，非法值放弃本次输入（下发由画质 effect 统一完成）
   const applyCustomBitrate = useCallback(() => {
     const mbps = Math.round(Number(customMbps));
     if (!Number.isFinite(mbps) || mbps < 1 || mbps > 50) {
       setCustomBitrate(false);
       return;
     }
-    const kbps = mbps * 1000;
-    setBitrate(String(kbps));
+    setBitrate(String(mbps * 1000));
     setCustomBitrate(false);
-    desktop.sendQuality(Number(fps), kbps, resolution === "native" ? 0 : 1080);
-  }, [customMbps, fps, resolution, desktop]);
+  }, [customMbps]);
 
   const bitrateOptions = useMemo(() => {
     const options = BITRATE_PRESETS.map((value) => ({
@@ -508,10 +538,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             className="w-24"
             value={fps}
             options={FPS_OPTIONS.map((value) => ({ value, label: fmt("{0} 帧", value) }))}
-            onChange={(value) => {
-              setFps(value);
-              desktop.sendQuality(Number(value), Number(bitrate), resolution === "native" ? 0 : 1080);
-            }}
+            onChange={setFps}
           />
           {customBitrate ? (
             <span className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
@@ -544,7 +571,6 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
                   return;
                 }
                 setBitrate(value);
-                desktop.sendQuality(Number(fps), Number(value), resolution === "native" ? 0 : 1080);
               }}
             />
           )}
@@ -552,14 +578,14 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             className="w-24"
             value={resolution}
             options={[
+              { value: "auto", label: t("自动") },
               { value: "1080", label: "1080p" },
               { value: "native", label: t("原画") },
             ]}
-            onChange={(value) => {
-              const next = value === "native" ? "native" : "1080";
-              setResolution(next);
-              desktop.sendQuality(Number(fps), Number(bitrate), next === "native" ? 0 : 1080);
-            }}
+            // 手动选档后本会话固定，自动规则不再覆盖；重连时按当前值补发一次
+            onChange={(value) =>
+              setResolution(value === "native" ? "native" : value === "1080" ? "1080" : "auto")
+            }
           />
           <Button
             type="button"
@@ -627,8 +653,16 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
         )}
 
         <div ref={areaRef} className="relative flex-1 overflow-auto bg-black">
-          {/* 居中用 canvas 的 m-auto：内容超出时可滚到两端；flex 的 center 会把溢出部分裁在不可达的一侧 */}
-          <div className={cn("flex min-h-full min-w-full", fullscreen ? "" : "p-2")}>
+          {/* 适应窗口（含全屏）用确定高度容器让 canvas 的百分比上限可解析，四周留 letterbox 黑边；
+              原始比例保持像素尺寸与可滚动，居中用 canvas 的 m-auto（flex center 会把溢出部分裁在不可达的一侧） */}
+          <div
+            className={cn(
+              "flex",
+              contain
+                ? "h-full w-full items-center justify-center overflow-hidden"
+                : "min-h-full min-w-full",
+            )}
+          >
             <canvas
               ref={canvasRef}
               tabIndex={0}
@@ -637,7 +671,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
                 cursor: state.cursorCss,
                 touchAction: "none",
               }}
-              className="m-auto bg-black outline-none"
+              className={cn("bg-black outline-none", contain ? "" : "m-auto")}
               onPointerMove={onPointerMove}
               onPointerDown={onPointerDown}
               onPointerUp={onPointerUp}
@@ -651,7 +685,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             ref={hiddenInputRef}
             aria-label={t("远程键盘输入")}
             tabIndex={-1}
-            className="pointer-events-none absolute h-px w-px opacity-0"
+            className="pointer-events-none absolute top-0 left-0 h-px w-px opacity-0"
             onInput={(e) => {
               // 键位与 IME 都发往对端：本地不留字符（组合输入由 compositionend 处理）
               e.currentTarget.value = "";
@@ -690,6 +724,11 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
                 <div className="text-sm font-medium">{phaseLabel}</div>
                 {state.errorText ? (
                   <p className="mt-1 text-xs break-all text-muted-foreground">{describeError(state.errorText)}</p>
+                ) : null}
+                {waitingHint && state.phase === "waiting" ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("对端可能已锁屏或休眠；请唤醒对端后重试")}
+                  </p>
                 ) : null}
                 {state.phase === "error" || state.phase === "closed" ? (
                   <div className="mt-3 flex justify-center gap-2">
