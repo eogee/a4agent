@@ -23,6 +23,10 @@ export interface DesktopState {
   displays: Array<{ index: number; name: string; width: number; height: number }>;
   displayIndex: number;
   encoderName: string;
+  /** host 回传的实际编码（EncoderInfo.codec），"实际编码"的唯一真源 */
+  encoderCodec: string;
+  /** encoder 事件序号：每次事件自增，供界面只对"选择之后"的事件做回落判定 */
+  encoderSeq: number;
   cursorCss: string;
   errorText: string;
   rejected: { code: string; message: string } | null;
@@ -42,6 +46,8 @@ const initialState: DesktopState = {
   displays: [],
   displayIndex: 0,
   encoderName: "",
+  encoderCodec: "",
+  encoderSeq: 0,
   cursorCss: "default",
   errorText: "",
   rejected: null,
@@ -227,7 +233,9 @@ export function useRemoteDesktop(deviceName: string) {
         }
         case "encoder": {
           const name = [event.name, event.codec].filter(Boolean).join(" / ");
-          setState((s) => ({ ...s, encoderName: String(name) }));
+          const codec = String(event.codec ?? "");
+          // 顶栏编码名与实际编码都以这里为真源；seq 只为回落提示判定"新事件"用
+          setState((s) => ({ ...s, encoderName: String(name), encoderCodec: codec, encoderSeq: s.encoderSeq + 1 }));
           break;
         }
         case "lagged":
@@ -437,13 +445,13 @@ export function useRemoteDesktop(deviceName: string) {
   );
 
   const sendQuality = useCallback(
-    (fps: number, bitrateKbps: number, maxShort: number) => {
+    (fps: number, bitrateKbps: number, maxShort: number, codec: string = "h264") => {
       const sid = sidRef.current;
       if (sid === null) return;
       send({
         cmd: "settings",
         sid,
-        settings: { fps, bitrateKbps, maxShort, adaptive: true, codec: "h264", drawCursor: false },
+        settings: { fps, bitrateKbps, maxShort, adaptive: true, codec, drawCursor: false },
       });
     },
     [send],

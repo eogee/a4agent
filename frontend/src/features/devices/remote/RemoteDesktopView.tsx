@@ -19,7 +19,7 @@ import { readClipboardSyncPref, writeClipboardSyncPref } from "./clipboardPref";
 import { remoteErrorText } from "./errors";
 import { shouldSwallowPasteKey, mouseUpEvents } from "./input";
 import { buttonName, normalizePoint } from "./media";
-import { qualityChanged, resolveMaxShort, type QualityTarget, type ResolutionMode } from "./resolution";
+import { qualityChanged, resolveCodec, resolveMaxShort, type CodecMode, type QualityTarget, type ResolutionMode } from "./resolution";
 import { useRemoteDesktop } from "./useRemoteDesktop";
 
 interface Props {
@@ -53,8 +53,13 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const [bitrate, setBitrate] = useState("14000");
   // 分辨率：自动（直连发原画、中转发 1080p）/ 1080p / 原画（手动选档后本会话固定）
   const [resolution, setResolution] = useState<ResolutionMode>("auto");
+  // 编码：自动（现行为，恒发 h264）/ H.264 / H.265 / 文字清晰 4:4:4（手动选档后本会话固定）
+  const [codecMode, setCodecMode] = useState<CodecMode>("auto");
   // 最近一次下发的画质目标：sid 就绪（首次/重连）或有效目标变化时才重发
   const lastQuality = useRef<QualityTarget | null>(null);
+  // 编码回落提示：encoder 事件序号去重（重建编码器会多次到达），离开 4:4:4 档即重置
+  const encoderSeqSeen = useRef(0);
+  const codecFallbackNotified = useRef(false);
   // 等待首帧超过 10s：提示对端可能锁屏或休眠（仅界面提示，不改协议）
   const [waitingHint, setWaitingHint] = useState(false);
   // 自定义码率（Mbps，1–50）：预设之外的数值走内联输入
@@ -135,6 +140,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
 
   // 画质统一下发：sid 就绪（首次/重连）或有效目标变化时才发一次，
   // 避免 stats 每秒刷新时重复下发、也保证顶栏下拉与实际生效的档位一致。
+  // 编码档一起下发（自动= h264，与现网行为一致）；顶栏编码名仍以 host 回传的 encoder 事件为准。
   useEffect(() => {
     const sid = state.sid;
     if (sid === null) return;
@@ -143,11 +149,37 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       fps: Number(fps),
       bitrateKbps: Number(bitrate),
       maxShort: resolveMaxShort(resolution, state.stats?.direct),
+      codec: resolveCodec(codecMode),
     };
     if (!qualityChanged(lastQuality.current, target)) return;
     lastQuality.current = target;
-    sendQuality(target.fps, target.bitrateKbps, target.maxShort);
-  }, [state.sid, state.stats?.direct, fps, bitrate, resolution, sendQuality]);
+    sendQuality(target.fps, target.bitrateKbps, target.maxShort, target.codec);
+  }, [state.sid, state.stats?.direct, fps, bitrate, resolution, codecMode, sendQuality]);
+
+  // 降级提示（硬约束）：用户选了「文字清晰 4:4:4」但 host 回传的 Encoder 事件 codec 不是 h264_444
+  // （对端 4:4:4 编码器缺失，已回落 H.264）时必须明确提示，禁止静默。
+  // 只对「选择之后到达」的 encoder 事件判定（切换档位时已同步到最新序号，历史事件不参与）；
+  // encoder 事件在会话中会多次到达（重建编码器），用序号去重避免反复弹；
+  // 离开 4:4:4 档或对端恢复 h264_444 后重置，允许下次再提示。
+  useEffect(() => {
+    if (codecMode !== "h264_444") {
+      codecFallbackNotified.current = false;
+      encoderSeqSeen.current = state.encoderSeq;
+      return;
+    }
+    if (state.encoderSeq === encoderSeqSeen.current) return;
+    encoderSeqSeen.current = state.encoderSeq;
+    if (state.encoderCodec === "h264_444") {
+      codecFallbackNotified.current = false;
+      return;
+    }
+    if (codecFallbackNotified.current) return;
+    codecFallbackNotified.current = true;
+    toast(t("对端 4:4:4 编码不可用，已回落 H.264 编码；文字可能仍有彩边"));
+    // 回落已发生：下拉框同步切回实际生效的 H.264（"退回到哪里就显示哪里"）；
+    // 画质 effect 会随之按 H.264 补发一次设置，host 已是 H.264，不会重建编码器
+    setCodecMode("h264");
+  }, [codecMode, state.encoderSeq, state.encoderCodec, t]);
 
   // 等待首帧超过 10s：对端可能已锁屏或休眠（首帧到达或离开等待态即清除）
   useEffect(() => {
@@ -457,8 +489,6 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     : t("剪贴板同步不可用：本机剪贴板组件未能初始化");
 
   const describeError = (text: string): string => {
-    const prefix = "codec-unsupported:";
-    if (text.startsWith(prefix)) return fmt("对端编码格式不受支持：{0}", text.slice(prefix.length));
     const known: Record<string, string> = {
       "decode-unsupported": "当前浏览器不支持 WebCodecs 解码",
       "session-closed": "会话已结束",
@@ -467,8 +497,13 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       wayland: "对端是 Wayland 桌面，只能采集 X11 程序",
       "ws-closed": "与远程控制服务的连接已断开",
       "official-relay-no-direct": "官方中继仅用于建立连接：双方网络未能建立直连（常见于运营商 CGNAT / 对称 NAT），会话已停止。请在「自定义中继」中填写你的自建中继后重试",
+      // 4:4:4 的包按 h264 走同一解码路径，VideoPlayer 探测到 profile 是 4:4:4 时用此码报告
+      "codec-unsupported:h264-444": "对端 4:4:4 编码当前解码器不支持，请改用 H.264",
     };
-    return known[text] ? t(known[text]) : t(text);
+    if (known[text]) return t(known[text]);
+    const prefix = "codec-unsupported:";
+    if (text.startsWith(prefix)) return fmt("对端编码格式不受支持：{0}", text.slice(prefix.length));
+    return t(text);
   };
 
   const phaseLabel = (() => {
@@ -587,6 +622,22 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
               setResolution(value === "native" ? "native" : value === "1080" ? "1080" : "auto")
             }
           />
+          <Select
+            className="w-40"
+            value={codecMode}
+            options={[
+              { value: "auto", label: t("自动") },
+              { value: "h264", label: "H.264" },
+              { value: "h265", label: "H.265" },
+              { value: "h264_444", label: t("文字清晰(4:4:4)") },
+            ]}
+            // 编码档本会话固定，重连由上面同一个画质 effect 按当前值补发；实际编码以顶栏 encoder 名为准
+            onChange={(value) =>
+              setCodecMode(
+                value === "h264" ? "h264" : value === "h265" ? "h265" : value === "h264_444" ? "h264_444" : "auto",
+              )
+            }
+          />
           <Button
             type="button"
             size="xs"
@@ -685,9 +736,13 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
             ref={hiddenInputRef}
             aria-label={t("远程键盘输入")}
             tabIndex={-1}
+            // 只读：不激活本机输入法（否则打字时本机弹候选字小条）。所有键位（含组合键）
+            // 都经 window 的 keydown/keyup 转发给对端，中文输入由被控端 IME 处理——
+            // 候选条出现在远程画面里（与 RDP/UU 行为一致）
+            readOnly
             className="pointer-events-none absolute top-0 left-0 h-px w-px opacity-0"
             onInput={(e) => {
-              // 键位与 IME 都发往对端：本地不留字符（组合输入由 compositionend 处理）
+              // 只读输入框正常不会有输入；保险起见清空
               e.currentTarget.value = "";
             }}
             onBeforeInput={(e) => {

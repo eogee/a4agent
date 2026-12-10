@@ -4,11 +4,18 @@ import {
   MAX_SHORT_1080,
   MAX_SHORT_NATIVE,
   qualityChanged,
+  resolveCodec,
   resolveMaxShort,
   type QualityTarget,
 } from "./resolution";
 
-const base: QualityTarget = { sid: 1, fps: 60, bitrateKbps: 14000, maxShort: MAX_SHORT_1080 };
+const base: QualityTarget = {
+  sid: 1,
+  fps: 60,
+  bitrateKbps: 14000,
+  maxShort: MAX_SHORT_1080,
+  codec: "h264",
+};
 
 describe("resolution auto mode", () => {
   it("sends native resolution only on a direct path", () => {
@@ -29,6 +36,18 @@ describe("resolution auto mode", () => {
   });
 });
 
+describe("codec target", () => {
+  it("keeps the existing behavior on auto: always h264", () => {
+    expect(resolveCodec("auto")).toBe("h264");
+  });
+
+  it("maps the three manual choices one to one", () => {
+    expect(resolveCodec("h264")).toBe("h264");
+    expect(resolveCodec("h265")).toBe("h265");
+    expect(resolveCodec("h264_444")).toBe("h264_444");
+  });
+});
+
 describe("quality resend guard", () => {
   it("sends on the first ready and after a reconnect", () => {
     expect(qualityChanged(null, base)).toBe(true);
@@ -44,5 +63,13 @@ describe("quality resend guard", () => {
     expect(qualityChanged(base, { ...base, fps: 30 })).toBe(true);
     expect(qualityChanged(base, { ...base, bitrateKbps: 8000 })).toBe(true);
     expect(qualityChanged(base, { ...base, maxShort: MAX_SHORT_NATIVE })).toBe(true);
+  });
+
+  it("sends again when only the codec changes", () => {
+    expect(qualityChanged(base, { ...base, codec: "h265" })).toBe(true);
+    expect(qualityChanged(base, { ...base, codec: "h264_444" })).toBe(true);
+    // 从手动档回到自动档（实际解析值仍是 h264）也要下发一次
+    expect(qualityChanged({ ...base, codec: "h265" }, base)).toBe(true);
+    expect(qualityChanged(base, { ...base, codec: "h264" })).toBe(false);
   });
 });

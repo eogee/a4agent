@@ -2,6 +2,14 @@
 
 export type ResolutionMode = "auto" | "1080" | "native";
 
+/** 编码档：自动=现行为（恒发 h264）；手动三档本会话固定，重连按当前值补发 */
+export type CodecMode = "auto" | "h264" | "h265" | "h264_444";
+
+/** 编码档 → settings 帧的 codec 字段（自动档保持现网行为：恒发 h264） */
+export function resolveCodec(mode: CodecMode): string {
+  return mode === "h265" || mode === "h264_444" ? mode : "h264";
+}
+
 /** 短边上限：0 = 原画（不缩放），1080 = 短边封顶 1080 */
 export const MAX_SHORT_NATIVE = 0;
 export const MAX_SHORT_1080 = 1080;
@@ -23,6 +31,7 @@ export interface QualityTarget {
   fps: number;
   bitrateKbps: number;
   maxShort: number;
+  codec: string;
 }
 
 /** 目标是否变化：sid 变化（重连）也算变化，其余字段全等则不下发 */
@@ -32,6 +41,7 @@ export function qualityChanged(prev: QualityTarget | null, next: QualityTarget):
     prev.sid !== next.sid ||
     prev.fps !== next.fps ||
     prev.bitrateKbps !== next.bitrateKbps ||
-    prev.maxShort !== next.maxShort
+    prev.maxShort !== next.maxShort ||
+    prev.codec !== next.codec
   );
 }

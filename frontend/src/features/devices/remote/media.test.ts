@@ -57,6 +57,12 @@ describe("parseMediaPacket", () => {
     expect(parseMediaPacket(new Uint8Array(32))).toBeNull();
   });
 
+  it("maps the 4:4:4 codec number onto the existing h264 path", () => {
+    // 3 = h264_444：码流仍是 Annex-B H.264，按 "h264" 走既有解码路径
+    const p = parseMediaPacket(videoPacket({ codec: 3 }));
+    expect(p && p.kind === 1 && p.codec).toBe("h264");
+  });
+
   it("parses cursor packets", () => {
     const header = new Uint8Array(24 + 4);
     header[0] = 2;

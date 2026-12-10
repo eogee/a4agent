@@ -29,7 +29,9 @@ export interface CursorPacket {
 
 export type MediaPacket = VideoPacket | CursorPacket;
 
-const CODECS: Record<number, string> = { 0: "h264", 1: "h265", 2: "av1" };
+// 3 = h264_444（H.264 High 4:4:4 软件编码）：码流仍是 Annex-B H.264，
+// 解码走既有 h264 路径（SPS 现算 avc1.F4...），解码器能力由 VideoPlayer 配置探测处理。
+const CODECS: Record<number, string> = { 0: "h264", 1: "h265", 2: "av1", 3: "h264" };
 
 /** 解析一个媒体包（交到界面的格式：头 + 负载，无长度前缀）。无效返回 null。 */
 export function parseMediaPacket(packet: Uint8Array): MediaPacket | null {

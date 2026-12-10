@@ -129,7 +129,10 @@
     "已开启剪贴板同步": "Clipboard sync enabled",
     "已关闭剪贴板同步": "Clipboard sync disabled",
     "已记住开启状态：应用启动时会自动恢复被控端": "On state remembered: the host resumes automatically when the app starts",
-    "对端可能已锁屏或休眠；请唤醒对端后重试": "The peer may be locked or asleep; wake it up and try again"
+    "对端可能已锁屏或休眠；请唤醒对端后重试": "The peer may be locked or asleep; wake it up and try again",
+    "文字清晰(4:4:4)": "Sharp text (4:4:4)",
+    "对端 4:4:4 编码不可用，已回落 H.264 编码；文字可能仍有彩边": "The peer's 4:4:4 encoding is unavailable, so it fell back to H.264; text may still show color fringes",
+    "对端 4:4:4 编码当前解码器不支持，请改用 H.264": "The current decoder does not support the peer's 4:4:4 encoding; switch to H.264"
   },
   "patterns": [
     [
