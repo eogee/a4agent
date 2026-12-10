@@ -1,7 +1,7 @@
 // 远程桌面工作区（独立窗口）：真实画面（浏览器直连 sidecar + WebCodecs）、输入、控制权与状态覆盖。
 // 不嵌入上游控制台、不使用原生弹窗；画面包格式见 airhand-proto/src/media.rs。
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
-import { ClipboardCopy, Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling } from "lucide-react";
+import { ClipboardCopy, Expand, Minimize2, Monitor, MousePointerClick, Power, Scaling, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -74,6 +74,8 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const [clipboardBusy, setClipboardBusy] = useState(false);
   const syncEnabled = clipboardAvailable && clipboardSync;
   const lastRejected = useRef<string>("");
+  // 音频错误轻提示去重：同一错误只弹一次；错误清空（恢复）后重置，允许下次再提示
+  const lastAudioNotified = useRef<"" | "init" | "peer">("");
   // 桌面壳（pywebview）内 requestFullscreen 不会放大 WinForms 宿主窗口，
   // 优先走原生窗口全屏桥；浏览器形态仍然回退到 Fullscreen API。
   const nativeFsRef = useRef(false);
@@ -360,6 +362,22 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     toast(t(state.rejected.message || remoteErrorText(state.rejected.code)));
   }, [state.rejected, t]);
 
+  // 音频错误轻提示：初始化失败（可重试）与被控端采集失败都用 toast 提示一次，
+  // 常驻说明交给按钮 Tooltip；同一错误去重（与编码回落提示同一模式），错误清空后允许再次提示。
+  // 不并入 describeError / errorText：那是会话级全屏错误态，音频失败不拆画面管线。
+  useEffect(() => {
+    const error = state.audioError;
+    if (!error) {
+      lastAudioNotified.current = "";
+      return;
+    }
+    if (error === "audio-unsupported") return;
+    const kind = error === "audio-init-failed" ? "init" : "peer";
+    if (lastAudioNotified.current === kind) return;
+    lastAudioNotified.current = kind;
+    toast(t(kind === "init" ? "音频初始化失败，请重试" : "被控端声音采集失败"));
+  }, [state.audioError, t]);
+
   const point = (event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
@@ -487,6 +505,27 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   const clipboardTip = clipboardAvailable
     ? fmt("{0}（点击切换）", clipboardLabel)
     : t("剪贴板同步不可用：本机剪贴板组件未能初始化");
+
+  // 声音按钮状态映射（audioState/audioError → 图标/可点/Tooltip）：
+  // - on：Volume2，可点（关闭）
+  // - off：VolumeX，可点（开启）；audioError=audio-init-failed 时仍可点重试
+  // - unavailable：VolumeX，置灰不可点；audioError=audio-unsupported（或初始空串）→ 本机解码不支持，
+  //   其他非空原文 → 被控端采集失败（恢复后 audioError 清空自动回到可点）
+  const audioOn = state.audioState === "on";
+  const audioUnavailable = state.audioState === "unavailable";
+  const audioUnsupported =
+    audioUnavailable && (state.audioError === "" || state.audioError === "audio-unsupported");
+  const audioPeerFailed =
+    audioUnavailable && !audioUnsupported && state.audioError !== "audio-init-failed";
+  const audioTip = audioUnsupported
+    ? t("当前环境不支持音频解码")
+    : audioPeerFailed
+      ? t("被控端声音采集失败")
+      : state.audioError === "audio-init-failed"
+        ? t("音频初始化失败，点击重试")
+        : audioOn
+          ? t("声音已开启（点击关闭）")
+          : t("声音已关闭（点击开启）");
 
   const describeError = (text: string): string => {
     const known: Record<string, string> = {
@@ -668,6 +707,29 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
               </span>
             </TooltipTrigger>
             <TooltipContent>{clipboardTip}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className={cn("inline-flex", audioUnavailable && "cursor-not-allowed")}>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="outline"
+                  aria-label={audioOn ? t("关闭声音") : t("开启声音")}
+                  aria-pressed={audioOn}
+                  disabled={audioUnavailable}
+                  className={cn(audioUnavailable && "pointer-events-none opacity-50")}
+                  onClick={() => void desktop.toggleAudio()}
+                >
+                  {audioOn ? (
+                    <Volume2 className="size-4" aria-hidden />
+                  ) : (
+                    <VolumeX className="size-4" aria-hidden />
+                  )}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{audioTip}</TooltipContent>
           </Tooltip>
           <Button
             type="button"

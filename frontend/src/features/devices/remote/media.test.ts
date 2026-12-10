@@ -63,6 +63,40 @@ describe("parseMediaPacket", () => {
     expect(p && p.kind === 1 && p.codec).toBe("h264");
   });
 
+  it("parses audio packets (kind 3) with start and 64-bit capture time", () => {
+    const headerLen = 24;
+    const bytes = new Uint8Array(headerLen + 3);
+    bytes[0] = 3;
+    bytes[1] = 1; // start
+    bytes[2] = 0;
+    bytes[3] = headerLen;
+    const view = new DataView(bytes.buffer);
+    view.setUint32(4, 4_000_000_007, true);
+    // 采集时间是 u64：超过 2^32 的高位必须读出来
+    const captureUs = 1_700_000_000_123_456;
+    view.setUint32(16, captureUs % 0x100000000, true);
+    view.setUint32(20, Math.floor(captureUs / 0x100000000), true);
+    bytes.set([1, 2, 3], headerLen);
+    const p = parseMediaPacket(bytes);
+    expect(p && p.kind === 3).toBe(true);
+    if (p && p.kind === 3) {
+      expect(p.start).toBe(true);
+      expect(p.seq).toBe(4_000_000_007);
+      expect(p.captureUs).toBe(captureUs);
+      expect(Array.from(p.payload)).toEqual([1, 2, 3]);
+    }
+
+    // 不是静音后的第一包：bit0 为 0；头扩展时负载从头的长度处开始
+    const longer = new Uint8Array(30 + 2);
+    longer[0] = 3;
+    longer[1] = 0;
+    longer[3] = 30;
+    longer.set([5, 6], 30);
+    const q = parseMediaPacket(longer);
+    expect(q && q.kind === 3 && !q.start).toBe(true);
+    if (q && q.kind === 3) expect(Array.from(q.payload)).toEqual([5, 6]);
+  });
+
   it("parses cursor packets", () => {
     const header = new Uint8Array(24 + 4);
     header[0] = 2;

@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiSend } from "@/lib/api";
 
 import type { RemoteStats, RemoteTakeoverResult } from "./apiTypes";
+import { readAudioEnabled, writeAudioEnabled } from "./audioPref";
+import { AudioOutput, AudioStream, opusSupported, type AudioEnableResult } from "./audioStream";
+import { AvSync } from "./avSync";
 import { remoteErrorText } from "./errors";
 import { parseMediaPacket, type VideoPacket } from "./media";
 import { nextNoDirectStreak, shouldAbortOfficialRelay } from "./relayGuard";
@@ -34,6 +37,12 @@ export interface DesktopState {
   videoSize: { width: number; height: number };
   // 连接代际：每次断线/被对端结束自增，供界面清空本地按下状态（输入边界 G4/G6）
   connEpoch: number;
+  /** 声音开关（协调者定的契约）：unavailable = 本机解不了 Opus，或对端采集失败 */
+  audioState: "off" | "on" | "unavailable";
+  /** 声音相关的错误原文（对端采集失败的经历；空串 = 无），供界面提示 */
+  audioError: string;
+  /** 音画偏移统计：声音比画面晚多少毫秒（正数 = 声音晚）；没开声音 / 还没测到时为 null */
+  avSkewMs: number | null;
 }
 
 const initialState: DesktopState = {
@@ -54,6 +63,9 @@ const initialState: DesktopState = {
   retrying: false,
   videoSize: { width: 0, height: 0 },
   connEpoch: 0,
+  audioState: "off",
+  audioError: "",
+  avSkewMs: null,
 };
 
 interface Conn {
@@ -80,6 +92,19 @@ export function useRemoteDesktop(deviceName: string) {
   const rafRef = useRef<number | null>(null);
   // 官方中继护栏：连续多少个 stats 样本未走直连（1/s），≥3 即中止会话
   const noDirectStats = useRef(0);
+  // 声音：解码在途（AudioStream）、单个 AudioWorkletNode 的输出（AudioOutput）、音画偏移统计
+  const audioStreamRef = useRef<AudioStream | null>(null);
+  const audioOutputRef = useRef<AudioOutput | null>(null);
+  const audioOnRef = useRef(false);
+  // 开启流程进行中（等 worklet 加载）：忽略重复点击
+  const audioBusyRef = useRef(false);
+  // 用户意图（开着声音）：重连后据此补发 enabled:true
+  const audioWantedRef = useRef(false);
+  const audioStateRef = useRef<DesktopState["audioState"]>("off");
+  const audioPrefRef = useRef<boolean | null>(null);
+  if (audioPrefRef.current === null) audioPrefRef.current = readAudioEnabled();
+  const syncRef = useRef<AvSync | null>(null);
+  const skewAtRef = useRef(0);
 
   const send = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -97,6 +122,115 @@ export function useRemoteDesktop(deviceName: string) {
     const sid = sidRef.current;
     if (sid !== null) send({ cmd: "keyframe", sid, stream: 0 });
   }, [send]);
+
+  /** 音画同步测量（只做统计，不推迟画面；原因见 avSync.ts 头注释） */
+  const sync = useCallback(() => (syncRef.current ??= new AvSync()), []);
+
+  /** 把最新的 A/V 偏移挂到 state（最多 1 次/秒，避免 10 Hz 的时钟报告带来无谓渲染） */
+  const publishSkew = useCallback(() => {
+    const s = syncRef.current;
+    if (!s) return;
+    const now = performance.now();
+    if (now - skewAtRef.current < 1000) return;
+    skewAtRef.current = now;
+    const skew = s.stats().skewMs;
+    const next = skew === null ? null : Math.round(skew);
+    setState((prev) => (prev.avSkewMs === next ? prev : { ...prev, avSkewMs: next }));
+  }, []);
+
+  /** 关掉本会话的声音输出（不动用户偏好）：先让被控端停发，再拆本地输出 */
+  const stopAudio = useCallback(() => {
+    audioOnRef.current = false;
+    audioOutputRef.current?.disable();
+    audioStreamRef.current?.setPort(null);
+    syncRef.current?.reset();
+    setState((s) =>
+      s.audioState === "off" && s.avSkewMs === null ? s : { ...s, audioState: "off", avSkewMs: null },
+    );
+  }, []);
+
+  /**
+   * 声音开关。开启流程（顺序即契约）：
+   * 按钮点击的用户手势内建 AudioContext + resume（AudioOutput.enable 的第一段同步代码）→
+   * 等 audioWorklet.addModule → 建 AudioWorkletNode + MessageChannel 交给 AudioStream.setPort（开始播放）→
+   * 向 sidecar 发 {cmd:"audio",sid,enabled:true}（被控端开始发声音）。
+   * 关闭：AudioStream.setPort(null) + AudioOutput.disable，然后发 enabled:false。
+   */
+  const toggleAudio = useCallback(async () => {
+    if (audioStateRef.current === "unavailable" || audioBusyRef.current) return;
+    const sid = sidRef.current;
+    if (audioOnRef.current) {
+      audioWantedRef.current = false;
+      writeAudioEnabled(false);
+      if (sid !== null) send({ cmd: "audio", sid, enabled: false });
+      stopAudio();
+      setState((s) => (s.audioError === "" ? s : { ...s, audioError: "" }));
+      return;
+    }
+    audioWantedRef.current = true;
+    const stream = (audioStreamRef.current ??= new AudioStream());
+    const out = (audioOutputRef.current ??= new AudioOutput((port) => stream.setPort(port)));
+    out.onClock = (hostUs, localMs, appliedMs) => {
+      sync().onAudioClock(hostUs, localMs, appliedMs);
+      publishSkew();
+    };
+    audioBusyRef.current = true;
+    let result: AudioEnableResult;
+    try {
+      result = await out.enable();
+    } finally {
+      audioBusyRef.current = false;
+    }
+    if (result !== "ok") {
+      audioWantedRef.current = false;
+      if (result === "unsupported") {
+        setState((s) => ({ ...s, audioState: "unavailable", audioError: "audio-unsupported" }));
+      } else {
+        setState((s) => ({ ...s, audioState: "off", audioError: "audio-init-failed" }));
+      }
+      return;
+    }
+    // 等 worklet 加载期间会话断开（disconnect / 卸载清了意图）：拆掉，不通知被控端
+    if (!audioWantedRef.current) {
+      out.disable();
+      return;
+    }
+    audioOnRef.current = true;
+    writeAudioEnabled(true);
+    setState((s) => ({ ...s, audioState: "on", audioError: "" }));
+    if (sid !== null) send({ cmd: "audio", sid, enabled: true });
+  }, [publishSkew, send, stopAudio, sync]);
+
+  // 本机不支持 Opus：初始即为 unavailable（界面据此置灰声音按钮）
+  useEffect(() => {
+    let alive = true;
+    void opusSupported().then((ok) => {
+      if (!alive || ok) return;
+      setState((s) => (s.audioState === "off" ? { ...s, audioState: "unavailable" } : s));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 偏好为开：AudioContext 必须在用户手势里建，等到本页第一次点击/按键自动开启
+  useEffect(() => {
+    if (!audioPrefRef.current) return;
+    const onGesture = () => {
+      if (audioStateRef.current !== "off" || audioOnRef.current || sidRef.current === null) return;
+      void toggleAudio();
+    };
+    window.addEventListener("pointerdown", onGesture, { capture: true });
+    window.addEventListener("keydown", onGesture, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onGesture, { capture: true });
+      window.removeEventListener("keydown", onGesture, { capture: true });
+    };
+  }, [toggleAudio]);
+
+  useEffect(() => {
+    audioStateRef.current = state.audioState;
+  }, [state.audioState]);
 
   const ack = useCallback((seq: number, stream: number) => {
     const ws = wsRef.current;
@@ -263,6 +397,17 @@ export function useRemoteDesktop(deviceName: string) {
             setState((s) => ({ ...s, errorText: "missing-permissions" }));
           } else if (kind === "wayland") {
             setState((s) => ({ ...s, errorText: "wayland" }));
+          } else if (kind === "audioFailed") {
+            // 被控端采不了声音：错误原文留给界面提示；输出管线不拆，等 audioRecovered 自动恢复
+            const detail = String(notice?.detail || "");
+            setState((s) => ({ ...s, audioState: "unavailable", audioError: detail || "audio-failed" }));
+          } else if (kind === "audioRecovered") {
+            // 只是撤下 audioFailed：此前在播的会话恢复为 on，其余保持
+            setState((s) => ({
+              ...s,
+              audioError: "",
+              audioState: s.audioState === "unavailable" && audioOnRef.current ? "on" : s.audioState,
+            }));
           }
           break;
         }
@@ -315,6 +460,12 @@ export function useRemoteDesktop(deviceName: string) {
                 phase: s.firstFrame ? "live" : "waiting",
               }));
               sendKeyframe();
+              // 重连/换会话：解码器与抖动缓冲从头开始；此前在听就补发 enabled:true 恢复播放
+              sync().reset();
+              if (audioOnRef.current) {
+                audioStreamRef.current?.reset();
+                send({ cmd: "audio", sid, enabled: true });
+              }
               break;
             }
             case "event":
@@ -339,10 +490,16 @@ export function useRemoteDesktop(deviceName: string) {
         const packet = parseMediaPacket(bytes.subarray(4));
         if (!packet) return;
         if (packet.kind === 1) {
+          // 画面偏移只做统计（VideoPlayer 仍是解出来就画，见 avSync.ts 头注释）
+          sync().onVideo(packet.captureUs, performance.now(), 0);
+          publishSkew();
           const player = ensurePlayer();
           if (player) player.push(packet as VideoPacket);
-        } else {
+        } else if (packet.kind === 2) {
           handleCursor(packet);
+        } else if (audioOnRef.current) {
+          // 关着声音时被控端本就不发（关闭时已发 enabled:false）；还在路上的丢弃
+          audioStreamRef.current?.push(packet.start, packet.captureUs, packet.payload);
         }
       };
       ws.onclose = () => {
@@ -367,7 +524,7 @@ export function useRemoteDesktop(deviceName: string) {
         // onclose 会跟着来
       };
     },
-    [ensurePlayer, handleCursor, handleEvent, sendKeyframe],
+    [ensurePlayer, handleCursor, handleEvent, publishSkew, sendKeyframe, sync],
   );
 
   const reconnect = useCallback(
@@ -389,6 +546,9 @@ export function useRemoteDesktop(deviceName: string) {
     wsRef.current?.close();
     playerRef.current?.dispose();
     playerRef.current = null;
+    // 会话结束：拆声音输出；偏好保留（下次连接首次手势可自动开）
+    audioWantedRef.current = false;
+    stopAudio();
     if (sid !== null) {
       try {
         await apiSend(`/devices/${encodeURIComponent(deviceName)}/remote/disconnect`, "POST", { sid });
@@ -396,7 +556,7 @@ export function useRemoteDesktop(deviceName: string) {
         // 断开失败不阻塞界面
       }
     }
-  }, [deviceName]);
+  }, [deviceName, stopAudio]);
 
   // 失焦 / 页面隐藏 / 页面进入后退缓存 / 卸载：释放全部按键（契约：断线、失焦、切页面必须释放）
   useEffect(() => {
@@ -412,6 +572,12 @@ export function useRemoteDesktop(deviceName: string) {
       window.removeEventListener("pagehide", release);
       document.removeEventListener("visibilitychange", onVisibility);
       closedByUser.current = true;
+      // 卸载：关播放、释放 worklet/decoder（不经 setState，避免卸载后再渲染）
+      audioWantedRef.current = false;
+      audioOnRef.current = false;
+      audioOutputRef.current?.disable();
+      audioStreamRef.current?.setPort(null);
+      syncRef.current?.reset();
       wsRef.current?.close();
       playerRef.current?.dispose();
       playerRef.current = null;
@@ -493,5 +659,6 @@ export function useRemoteDesktop(deviceName: string) {
     sendQuality,
     switchDisplay,
     refreshViewerToken,
+    toggleAudio,
   };
 }

@@ -132,7 +132,15 @@
     "对端可能已锁屏或休眠；请唤醒对端后重试": "The peer may be locked or asleep; wake it up and try again",
     "文字清晰(4:4:4)": "Sharp text (4:4:4)",
     "对端 4:4:4 编码不可用，已回落 H.264 编码；文字可能仍有彩边": "The peer's 4:4:4 encoding is unavailable, so it fell back to H.264; text may still show color fringes",
-    "对端 4:4:4 编码当前解码器不支持，请改用 H.264": "The current decoder does not support the peer's 4:4:4 encoding; switch to H.264"
+    "对端 4:4:4 编码当前解码器不支持，请改用 H.264": "The current decoder does not support the peer's 4:4:4 encoding; switch to H.264",
+    "关闭声音": "Mute sound",
+    "开启声音": "Unmute sound",
+    "声音已开启（点击关闭）": "Sound is on (click to turn it off)",
+    "声音已关闭（点击开启）": "Sound is off (click to turn it on)",
+    "当前环境不支持音频解码": "Audio decoding is not supported in this environment",
+    "音频初始化失败，点击重试": "Audio initialization failed; click to retry",
+    "音频初始化失败，请重试": "Audio initialization failed; please try again",
+    "被控端声音采集失败": "The host failed to capture audio"
   },
   "patterns": [
     [

@@ -27,7 +27,18 @@ export interface CursorPacket {
   rgba?: Uint8Array;
 }
 
-export type MediaPacket = VideoPacket | CursorPacket;
+/** 声音包（kind 3）：头与画面同布局，负载是一个 Opus 包（见 media.rs 的 AudioHeader） */
+export interface AudioPacket {
+  kind: 3;
+  seq: number;
+  /** 静音之后（或刚开始收听时）的第一包 */
+  start: boolean;
+  /** 解码后第一个采样的采集时间（微秒，被控端时钟，已扣 Opus 前瞻） */
+  captureUs: number;
+  payload: Uint8Array;
+}
+
+export type MediaPacket = VideoPacket | CursorPacket | AudioPacket;
 
 // 3 = h264_444（H.264 High 4:4:4 软件编码）：码流仍是 Annex-B H.264，
 // 解码走既有 h264 路径（SPS 现算 avc1.F4...），解码器能力由 VideoPlayer 配置探测处理。
@@ -72,6 +83,15 @@ export function parseMediaPacket(packet: Uint8Array): MediaPacket | null {
       hotX: u16(12),
       hotY: u16(14),
       rgba: hasShape ? payload : undefined,
+    };
+  }
+  if (kind === 3) {
+    return {
+      kind: 3,
+      seq: u32(4) >>> 0,
+      start: (flags & 1) !== 0,
+      captureUs: u64(16),
+      payload,
     };
   }
   return null;
