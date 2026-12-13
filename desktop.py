@@ -698,8 +698,8 @@ def main() -> None:
     win = webview.create_window(
         "",  # 标题置空：品牌只在侧栏出现一次，避免原生标题栏与页内重复
         f"http://127.0.0.1:{port}",
-        width=1000,
-        height=720,
+        width=1200,
+        height=800,
         min_size=(800, 560),
         js_api=DesktopApi(),
         # 关窗策略由 events.closing 接管（隐藏常驻），不用后端自带的确认框
