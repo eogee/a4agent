@@ -176,6 +176,7 @@ def create_app() -> FastAPI:
     # 任务终态 → 手机推送（enabled 关闭时监听器内部直接跳过）
     notifier.register()
     _start_notify_queue_consumer()
+    _start_artifact_ingest()
 
     # OpenCode 服务事件监听（会话交互表注册后生效，内部自愈）
     from . import opencode_listen
@@ -236,6 +237,42 @@ def create_app() -> FastAPI:
         app.mount("/", _FrontendStatic(directory=str(frontend_dir), html=True), name="frontend")
 
     return app
+
+
+def _start_artifact_ingest() -> None:
+    """任务产出文件事件摄取：轮询 hooks_spool，把路径元数据写入任务库。
+
+    发射器（宿主 hook 调用的 a4agent-hook.exe）只追加 spool 文件，本线程
+    负责规范化、去重与入库；空目录时开销可忽略。
+    """
+    import threading
+
+    from . import task_artifacts
+
+    task_artifacts.ensure_spool_dir()
+    threading.Thread(target=task_artifacts.ingest_loop, daemon=True,
+                     name="a4agent-artifact-ingest").start()
+    # 老版本只注册过通知 hook：把已注册端的条目收敛到当前版本（新增文件事件），
+    # 不碰用户没注册过的端；幂等，内容一致时不写文件。
+    threading.Thread(target=_upgrade_registered_hooks, daemon=True,
+                     name="a4agent-hooks-upgrade").start()
+
+
+def _upgrade_registered_hooks() -> None:
+    # 只对打包安装态自动收敛：开发态会把全局 hook 改成仓内路径，容易把用户
+    # 机器上的已安装环境弄混——开发态需要时在通知页手动点「注册」即可。
+    import sys
+
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        from .hooks import register as hooks_register
+
+        hooks_register.upgrade_registered()
+    except Exception:  # noqa: BLE001 - 升级失败不影响应用启动
+        import logging
+
+        logging.getLogger(__name__).exception("hook 注册收敛失败")
 
 
 def _start_notify_queue_consumer() -> None:

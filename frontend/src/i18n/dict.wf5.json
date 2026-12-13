@@ -38,7 +38,7 @@
     "全部（虚拟桌面）": "All (virtual desktop)",
     "发现列表只提供连接线索，未经确认不会建立连接。": "The discovery list only provides leads; no connection is made without confirmation.",
     "发现广播监听：": "Discovery broadcast listener: ",
-    "发现的设备（同一局域网，尚未配对）": "Discovered devices (same LAN, not paired)",
+    "发现的设备（尚未配对）": "Discovered devices (not paired yet)",
     "发起配对": "Start pairing",
     "发送测试通知": "Send test notification",
     "可选；自建 ntfy 服务开启鉴权时填写": "Optional; fill in when your self-hosted ntfy enables auth",

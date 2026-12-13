@@ -703,6 +703,72 @@ def test_codex_marker_block_refreshes_stale_command(fake_home):
     assert register.register_engine("codex", '"C:\\new\\a4agent.exe" hook codex')["changed"] is False
 
 
+def test_register_includes_artifact_posttooluse(fake_home):
+    """文件事件：PostToolUse 用发射器命令注册；卸载连同清除。"""
+    artifact = '"C:\\x\\a4agent-hook.exe"'
+    register.register_engine("claude", '"C:\\x\\a4agent.exe" hook', artifact)
+    settings = json.loads((fake_home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    block = settings["hooks"]["PostToolUse"][0]
+    assert block["matcher"] == "*"
+    assert block["hooks"][0]["command"] == artifact
+    # 通知类事件仍用旧命令
+    stop_cmd = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
+    assert stop_cmd == '"C:\\x\\a4agent.exe" hook'
+
+    assert register.unregister_engine("claude")["unregistered"] is True
+    settings = json.loads((fake_home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "PostToolUse" not in settings.get("hooks", {})
+    assert "Stop" not in settings.get("hooks", {})
+
+
+def test_register_codex_artifact_block(fake_home):
+    artifact = '"C:\\x\\a4agent-hook.exe" codex'
+    register.register_engine("codex", "C:\\x\\a4agent.exe hook codex", artifact)
+    text = (fake_home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert "[[hooks.PostToolUse]]" in text
+    assert "a4agent-hook.exe" in text
+    assert text.count("[features]") == 1
+    register.unregister_engine("codex")
+    text = (fake_home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert "a4agent" not in text and "PostToolUse" not in text
+
+
+def test_register_zcode_artifact_event(fake_home):
+    artifact = '"C:\\x\\a4agent-hook.exe" zcode'
+    register.register_engine("zcode", '"C:\\x\\a4agent.exe" hook zcode', artifact)
+    cfg = json.loads((fake_home / ".zcode" / "cli" / "config.json").read_text(encoding="utf-8"))
+    block = cfg["hooks"]["events"]["PostToolUse"][0]
+    assert block["matcher"] == "*"
+    assert block["hooks"][0]["command"] == artifact
+    register.unregister_engine("zcode")
+    cfg = json.loads((fake_home / ".zcode" / "cli" / "config.json").read_text(encoding="utf-8"))
+    assert "PostToolUse" not in cfg["hooks"]["events"]
+
+
+def test_upgrade_registered_only_touches_registered(fake_home, monkeypatch):
+    """启动收敛：已注册端升级出 PostToolUse，未注册端一个文件都不能建。"""
+    class _StubOpenCode:
+        def listen_enabled(self):
+            return False
+
+        def set_listen(self, _value):
+            return None
+
+    monkeypatch.setattr(register, "_opencode_listen", lambda: _StubOpenCode())
+    # claude 以「旧版」内容注册（只有通知类事件）
+    claude_settings = fake_home / ".claude" / "settings.json"
+    conf = {"hooks": {"Stop": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": '"C:\\x\\a4agent.exe" hook'}]}]}}
+    claude_settings.parent.mkdir(parents=True)
+    claude_settings.write_text(json.dumps(conf), encoding="utf-8")
+
+    result = register.upgrade_registered()
+    assert result.get("claude") is True
+    data = json.loads(claude_settings.read_text(encoding="utf-8"))
+    assert "PostToolUse" in data["hooks"]
+    assert not (fake_home / ".qoder" / "settings.json").exists()
+
+
 def test_status_reports_all_engines(fake_home, data_dir):
     status = register.registration_status()
     assert set(status) == {"claude", "codex", "zcode", "qoder", "workbuddy", "dsh",

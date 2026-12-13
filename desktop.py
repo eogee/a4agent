@@ -136,6 +136,20 @@ _WINDOW = None
 # toggle_fullscreen 不会回写，直接读它会在第二次 set_fullscreen 时拿旧值）
 _STATE = {"quitting": False, "visible": True, "tray": None, "fullscreen": False}
 
+# 自绘标题栏借用原生 NC 命中测试：HTCAPTION 拖动，HT* 边缘缩放，手感与原生一致
+_WM_NCLBUTTONDOWN = 0x00A1
+_HTCAPTION = 0x0002
+_RESIZE_HITS = {
+    "left": 10,
+    "right": 11,
+    "top": 12,
+    "topleft": 13,
+    "topright": 14,
+    "bottom": 15,
+    "bottomleft": 16,
+    "bottomright": 17,
+}
+
 # 桌面壳收尾日志走 backend.app 命名空间，与后端同一条 a4agent.log 通道
 _exit_logger = logging.getLogger("backend.app")
 
@@ -237,6 +251,121 @@ class DesktopApi:
         except Exception:
             result = win.create_file_dialog(_webview.FileDialog.OPEN)
         return result[0] if result else None
+
+    def _main_window(self):
+        import webview as _webview
+
+        return _webview.windows[0] if _webview.windows else None
+
+    def _invoke_ui(self, action):
+        """在 WinForms UI 线程执行原生窗口操作并返回其结果；不可用时返回 None。
+
+        js_api 调用跑在工作线程，跨线程改 WindowState / 发窗口消息必须回 UI 线程。
+        """
+        win = self._main_window()
+        native = getattr(win, "native", None) if win is not None else None
+        if native is None or sys.platform != "win32":
+            return None
+        try:
+            from System import Action
+
+            if native.InvokeRequired:
+                box = {}
+
+                def wrapped():
+                    try:
+                        box["value"] = action(native)
+                    except Exception:  # noqa: BLE001 - 单次操作失败不拖垮调用方
+                        box["value"] = None
+
+                native.Invoke(Action(wrapped))
+                return box.get("value")
+            return action(native)
+        except Exception:  # noqa: BLE001 - 桥接不可用时前端按失败处理
+            return None
+
+    def _system_hit(self, hit: int):
+        """把一次鼠标按下交给系统 NC 命中测试：拖动/缩放由 DWM 原生完成。"""
+        win = self._main_window()
+        hwnd = _hwnd_of(win) if win is not None else 0
+        if not hwnd or sys.platform != "win32":
+            return {"ok": False}
+
+        def action(_native):
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            user32.ReleaseCapture()
+            user32.SendMessageW(
+                wintypes.HWND(hwnd),
+                _WM_NCLBUTTONDOWN,
+                wintypes.WPARAM(hit),
+                wintypes.LPARAM(0),
+            )
+            return True
+
+        return {"ok": bool(self._invoke_ui(action))}
+
+    def start_window_drag(self):
+        """自绘标题栏拖动（双击已由前端转为最大化切换，不走这里）。"""
+        return self._system_hit(_HTCAPTION)
+
+    def start_window_resize(self, edge: str):
+        """边缘缩放热区：edge ∈ left/right/top/bottom 与四个角。"""
+        hit = _RESIZE_HITS.get(str(edge or "").strip().lower())
+        if hit is None:
+            return {"ok": False}
+        return self._system_hit(hit)
+
+    def window_state(self):
+        def action(native):
+            from System.Windows.Forms import FormWindowState
+
+            return native.WindowState == FormWindowState.Maximized
+
+        maximized = self._invoke_ui(action)
+        return {"ok": maximized is not None, "maximized": bool(maximized)}
+
+    def window_minimize(self):
+        def action(native):
+            from System.Windows.Forms import FormWindowState
+
+            native.WindowState = FormWindowState.Minimized
+            return True
+
+        return {"ok": bool(self._invoke_ui(action))}
+
+    def window_toggle_maximize(self):
+        def action(native):
+            from System.Windows.Forms import FormWindowState, Screen
+
+            try:
+                # 无边框窗口最大化默认会盖住任务栏，先收紧到当前屏幕工作区
+                native.MaximizedBounds = Screen.FromControl(native).WorkingArea
+            except Exception:  # noqa: BLE001 - 收紧失败仍可最大化
+                pass
+            if native.WindowState == FormWindowState.Maximized:
+                native.WindowState = FormWindowState.Normal
+                return False
+            native.WindowState = FormWindowState.Maximized
+            return True
+
+        maximized = self._invoke_ui(action)
+        if maximized is None:
+            return {"ok": False}
+        return {"ok": True, "maximized": bool(maximized)}
+
+    def window_close(self):
+        """自绘标题栏关闭按钮：与原生 X 等价——WM_CLOSE 交给关窗策略转后台。"""
+        win = self._main_window()
+        hwnd = _hwnd_of(win) if win is not None else 0
+        if not hwnd or sys.platform != "win32":
+            return {"ok": False}
+        import ctypes
+
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        return {"ok": True}
 
     def running_tasks(self):
         """当前在跑/排队的无头任务数：前端据此决定关窗确认与退出按钮是否可用。"""
@@ -387,6 +516,19 @@ def _apply_closing_policy(win, state) -> None:
         return False  # 取消关闭：窗口转后台，任务继续跑
 
     win.events.closing += on_closing  # Event 没有 listen 方法，订阅只能用 +=
+
+
+def _apply_working_area(win) -> None:
+    """无边框窗口的最大化边界限制在当前屏幕工作区，避免最大化后盖住任务栏。"""
+    native = getattr(win, "native", None)
+    if native is None or sys.platform != "win32":
+        return
+    try:
+        from System.Windows.Forms import Screen
+
+        native.MaximizedBounds = Screen.FromControl(native).WorkingArea
+    except Exception:  # noqa: BLE001 - 拿不到屏幕信息时保持默认边界
+        pass
 
 
 WEBVIEW2_MISSING_TEXT = (
@@ -562,12 +704,21 @@ def main() -> None:
         js_api=DesktopApi(),
         # 关窗策略由 events.closing 接管（隐藏常驻），不用后端自带的确认框
         confirm_close=False,
+        # 无边框 + 自绘标题栏：前进/后退与窗口按钮画在窗口最顶条，
+        # 拖动与边缘缩放走原生 NC 命中测试（见 DesktopApi.start_window_*）。
+        # easy_drag 会把全页面变成拖动源，必须显式关闭。
+        frameless=True,
+        easy_drag=False,
     )
     _WINDOW = win
     _apply_closing_policy(win, _STATE)
     _register_desktop_hooks(win)
     _subscribe_task_notifications(win)
     _start_tray(win)
+    try:
+        win.events.shown += lambda *_: _apply_working_area(win)
+    except Exception:  # noqa: BLE001 - 钩子订阅失败不影响窗口使用
+        pass
 
     webview.start()
     # 收尾开始即启看门狗：任何一步真卡死（第三方 join、DLL 卸载）也保证

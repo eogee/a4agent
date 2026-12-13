@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { Languages, LogOut, PanelLeftClose, PanelLeftOpen, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Languages,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -8,9 +17,9 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { NAV_GROUPS, type NavItem } from "@/config/nav";
 import { useUpdater } from "@/features/update/UpdateProvider";
 import { useI18n } from "@/i18n";
-import { openExternal } from "@/lib/external";
 import { cn } from "@/lib/utils";
 import { SegmentedControl } from "@/components/SegmentedControl";
+import { SidebarAds } from "./SidebarAds";
 
 function LangSeg() {
   const { lang, setLang } = useI18n();
@@ -39,6 +48,11 @@ export function Sidebar({
   onToggleCollapsed,
   variant = "desktop",
   onClose,
+  showHistory,
+  canBack,
+  canForward,
+  onBack,
+  onForward,
 }: {
   active: string;
   collapsed: boolean;
@@ -46,6 +60,12 @@ export function Sidebar({
   onToggleCollapsed: () => void;
   variant?: "desktop" | "drawer";
   onClose?: () => void;
+  /** 浏览器形态下列在侧栏显示前进/后退；桌面壳内由窗口标题栏承载 */
+  showHistory: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
 }) {
   const { lang, setLang, t, fmt } = useI18n();
   const { checkUpdate } = useUpdater();
@@ -165,6 +185,35 @@ export function Sidebar({
         )}
       </div>
 
+      {showHistory && !collapsed && (
+        <div className="flex shrink-0 items-center gap-0.5 px-2 pb-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            disabled={!canBack}
+            title={`${t("后退")} (Alt+←)`}
+            aria-label={t("后退")}
+            onClick={onBack}
+          >
+            <ArrowLeft aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            disabled={!canForward}
+            title={`${t("前进")} (Alt+→)`}
+            aria-label={t("前进")}
+            onClick={onForward}
+          >
+            <ArrowRight aria-hidden />
+          </Button>
+        </div>
+      )}
+
       <OverlayScrollbar className="flex-1" scrollClassName="px-2 py-1">
         <nav className="flex flex-col" aria-label={t("主导航")}>
           {NAV_GROUPS.map((group, groupIndex) => (
@@ -177,26 +226,7 @@ export function Sidebar({
             </div>
           ))}
         </nav>
-        {!collapsed && variant === "desktop" && (
-          <a
-            href="https://eogee.com/activity/8"
-            target="_blank"
-            rel="noopener"
-            onClick={(event) => {
-              event.preventDefault();
-              openExternal("https://eogee.com/activity/8");
-            }}
-            className="mt-3 block overflow-hidden rounded-md border border-border mx-3 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            title={t("EOGEE · Qoder 大使邀请礼")}
-          >
-            <img
-              src="/qoder-ambassador-sidebar.png"
-              alt={t("EOGEE · Qoder 大使邀请礼")}
-              className="block w-full"
-              loading="lazy"
-            />
-          </a>
-        )}
+        {!collapsed && variant === "desktop" && <SidebarAds className="mt-3" />}
       </OverlayScrollbar>
 
       <div className="shrink-0 border-t border-border p-2">

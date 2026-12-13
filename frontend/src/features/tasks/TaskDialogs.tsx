@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FolderOpen } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
@@ -60,6 +61,14 @@ export function TaskDetailDialog({
       .finally(() => setLoading(false));
   }, [taskId]);
 
+  const openArtifact = async (id: number, path: string, reveal: boolean) => {
+    try {
+      await apiSend(`/tasks/${id}/open-artifact`, "POST", { path, reveal });
+    } catch (err) {
+      toast(errorMessage(err, fmt));
+    }
+  };
+
   return (
     <Dialog open={taskId !== null} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[760px]">
@@ -120,6 +129,39 @@ export function TaskDetailDialog({
               )}
               {detail.error_summary && (
                 <p className="text-sm text-destructive">{detail.error_summary}</p>
+              )}
+              {(detail.artifacts ?? []).length > 0 && (
+                <div>
+                  <p className="mb-1 font-medium">
+                    {fmt("本次产出文件（{0}）", (detail.artifacts ?? []).length)}
+                  </p>
+                  <div className="max-h-40 space-y-1 overflow-auto rounded-md border border-border p-2">
+                    {(detail.artifacts ?? []).map((artifact) => (
+                      <div key={artifact.path} className="flex items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 truncate text-left text-success-strong hover:underline"
+                          title={artifact.path}
+                          onClick={() => void openArtifact(detail.id, artifact.path, false)}
+                        >
+                          {artifact.rel || artifact.path}
+                        </button>
+                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {artifact.kind === "created" ? t("新建") : t("更新")}
+                        </span>
+                        <button
+                          type="button"
+                          className="shrink-0 text-muted-foreground hover:text-foreground"
+                          title={t("在文件夹中显示")}
+                          aria-label={t("在文件夹中显示")}
+                          onClick={() => void openArtifact(detail.id, artifact.path, true)}
+                        >
+                          <FolderOpen className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
               {detail.output && (
                 <div>

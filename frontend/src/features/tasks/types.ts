@@ -52,10 +52,18 @@ export interface TaskItem {
   skills: SkillRef[];
 }
 
+export interface TaskArtifact {
+  path: string;
+  rel: string;
+  kind: "created" | "modified" | string;
+  exists: boolean;
+}
+
 export interface TaskDetail extends TaskItem {
   output: string;
   output_truncated: boolean;
   skill_links: Record<string, unknown>;
+  artifacts: TaskArtifact[];
 }
 
 export interface EngineInfo {

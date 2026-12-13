@@ -1,0 +1,18 @@
+[package]
+name = "a4agent-hook"
+version = "0.1.0"
+edition = "2021"
+description = "a4agent 文件事件发射器：宿主 hook -> spool（只落路径元数据）"
+
+[[bin]]
+name = "a4agent-hook"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

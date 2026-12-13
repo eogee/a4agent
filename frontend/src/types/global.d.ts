@@ -18,6 +18,12 @@ interface PywebviewApi {
   running_tasks?: () => Promise<{ running: number }>;
   quit_app?: () => Promise<{ ok: boolean }>;
   open_url?: (url: string) => Promise<{ ok: boolean }>;
+  start_window_drag?: () => Promise<{ ok: boolean }>;
+  start_window_resize?: (edge: string) => Promise<{ ok: boolean }>;
+  window_state?: () => Promise<{ ok: boolean; maximized?: boolean }>;
+  window_minimize?: () => Promise<{ ok: boolean }>;
+  window_toggle_maximize?: () => Promise<{ ok: boolean; maximized?: boolean }>;
+  window_close?: () => Promise<{ ok: boolean }>;
 }
 
 declare global {

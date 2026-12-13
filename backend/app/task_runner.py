@@ -168,6 +168,15 @@ def _execute(task_id: int) -> None:
         task.output_text = str(parsed.get("last_output") or parsed.get("text") or "")
         task.finished_at = datetime.now()
         db.commit()
+        try:
+            # 文件产物采集：先摄取 hook spool，再用引擎输出兜底（pi/codex/zcode）。
+            # 任何失败都只是少几条链接，不影响任务结果；传入当前会话，
+            # 保证测试的隔离库不会被真实数据库串味。
+            from . import task_artifacts
+
+            task_artifacts.collect_for_task(task, db)
+        except Exception:  # noqa: BLE001 - 采集旁路
+            logger.exception("任务 #%s 产出文件采集异常", task.id)
         task_notify.notify(
             {
                 "id": task.id,
@@ -201,15 +210,17 @@ def _execute(task_id: int) -> None:
         db.close()
 
 
-def _child_env(tool: str):
+def _child_env(tool: str, task_id: int | None = None,
+               spool_dir: str | None = None):
     """引擎子进程的完整环境；与预检共用 task_engines.engine_env 同一份构造。
 
     （pi 的 PI_CODING_AGENT_DIR、qoder 的 ELECTRON_RUN_AS_NODE 与 SDK 变量
     剔除、zcode 的 provider 配置定位都在那一处维护，避免两处行为分叉。）
+    任务正式执行额外注入 A4AGENT_TASK_ID / A4AGENT_HOOK_SPOOL（预检不传）。
     """
     if tool in task_engines.HTTP_ENGINES:
         return None
-    return task_engines.engine_env(tool)
+    return task_engines.engine_env(tool, task_id=task_id, spool_dir=spool_dir)
 
 
 def _run_cli(task, path: Path, timeout: int, mount_info=None) -> tuple:
@@ -228,7 +239,10 @@ def _run_cli(task, path: Path, timeout: int, mount_info=None) -> tuple:
     else:
         argv = task_engines.build_argv(task.tool, prompt, workdir or None)
     timed_out = False
-    env = _child_env(task.tool)
+    from . import task_artifacts
+
+    env = _child_env(task.tool, task_id=task.id,
+                     spool_dir=str(task_artifacts.spool_dir()))
     try:
         with path.open("wb") as sink:
             proc = subprocess.Popen(
@@ -353,6 +367,7 @@ def _run_http_once(task, path: Path, timeout: int, model: dict | None,
     directory = (task.working_dir or "").strip() or None
     timed_out = False
     sid = ""
+    messages: list = []
     try:
         sid = opencode_client.create_session(
             _prompt_with_skills(task, mount_info), directory=directory, model=model,
@@ -405,6 +420,15 @@ def _run_http_once(task, path: Path, timeout: int, model: dict | None,
     finally:
         with _http_lock:
             _http_sessions.pop(task.id, None)
+        try:
+            # OpenCode 无外部 hook：把消息流里的工具写文件路径写成 spool 事件，
+            # 由统一摄取器入库（不在 HTTP 线程里直接开库会话）
+            from . import task_artifacts
+
+            task_artifacts.spool_event(
+                task.id, "opencode", task_artifacts.paths_from_opencode(messages))
+        except Exception:  # noqa: BLE001 - 采集旁路
+            logger.exception("任务 #%s OpenCode 产出文件采集异常", task.id)
         # 会话清掉，避免任务历史在 OpenCode 侧堆积；失败只记日志（任务结果优先）
         if not opencode_client.delete_session(sid, base, password):
             logger.info("OpenCode 会话 %s 未删除（可能已不存在）", sid)
@@ -557,7 +581,14 @@ def cancel(task_id: int, db) -> dict:
         sid, base, password = session
         opencode_client.interrupt(sid, base, password)
         return {"cancelled": True, "detail": "已中断 OpenCode 会话，任务标记为取消"}
-    return {"cancelled": True, "detail": "已标记为取消"}
+    # 既无本地进程也无 HTTP 会话：这条 running 行不是本进程的执行者（应用重启/
+    # 崩溃遗留的僵尸行），不会再有 worker 来收尾——直接在这里落终态，否则该行
+    # 永远停在「执行中」且循环任务的防重入会把它当成上一轮未结束而永久跳过
+    task.status = CANCELLED
+    task.error_summary = "任务已被取消（执行进程已不存在）"
+    task.finished_at = datetime.now()
+    db.commit()
+    return {"cancelled": True, "detail": "已标记为取消（执行进程已不存在，任务行已落终态）"}
 
 
 def shutdown_all(reason: str = "应用退出") -> int:
@@ -602,6 +633,34 @@ def shutdown_all(reason: str = "应用退出") -> int:
             swept_pending += 0 if was_running else 1
         db.commit()
         return killed + swept_pending
+    finally:
+        db.close()
+
+
+def sweep_orphans() -> int:
+    """启动时清扫上一次运行遗留的非终态任务行（崩溃 / 强杀 / 安装器重启）。
+
+    新进程的线程池是空的，不存在「正在执行」的本进程 worker：
+    - running 行的引擎进程随旧实例一起没了，永远等不到收尾；
+    - pending 行的投递只在旧实例的内存队列里，新实例不会恢复执行。
+    统一落 failed，否则任务队列永久显示假的「执行中」，循环任务的防重入
+    （_active_run 视 running 为上一轮未结束）也会让它永久 skip。
+    """
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(AgentTask)
+            .filter(AgentTask.status.in_((PENDING, RUNNING)))
+            .all()
+        )
+        for task in rows:
+            was_running = task.status == RUNNING
+            task.status = FAILED
+            task.error_summary = ("应用已重启，任务被中断（执行进程已不存在）"
+                                  if was_running else "应用已重启，任务未执行")
+            task.finished_at = datetime.now()
+        db.commit()
+        return len(rows)
     finally:
         db.close()
 

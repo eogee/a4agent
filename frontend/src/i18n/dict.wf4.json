@@ -84,6 +84,9 @@
     "未选择 · 引擎在用户主目录执行": "Not selected · the engine runs in your home directory",
     "未选择工作目录": "No working directory",
     "查看产出": "View output",
+    "新建": "New",
+    "更新": "Updated",
+    "在文件夹中显示": "Show in folder",
     "正在编辑计划 #{0} · {1}": "Editing loop #{0} · {1}",
     "每": "every",
     "每 N 分钟": "Every N minutes",
@@ -135,5 +138,7 @@
     "预检步骤": "Pre-check steps",
     "（无产出）": "(No output)"
   },
-  "patterns": []
+  "patterns": [
+    ["本次产出文件（{0}）", "Files produced this run ({0})"]
+  ]
 }

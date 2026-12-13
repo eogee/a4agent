@@ -4,13 +4,15 @@
 不通过不入队也不落列表行，直接回 422 + 自然语言原因，由前端弹窗前置提示。
 """
 import json
+import os
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ... import (config_manager, crud, schemas, task_engines,
+from ... import (config_manager, crud, schemas, task_artifacts, task_engines,
                  task_precheck, task_runner)
 from ...crypto import decrypt_text
 from ...database import get_db
@@ -123,7 +125,39 @@ def task_detail(task_id: int, db: Session = Depends(get_db)):
     task = db.get(AgentTask, task_id)
     if task is None:
         raise HTTPException(404, "任务不存在")
-    return task_runner.task_payload(task, include_output=True)
+    payload = task_runner.task_payload(task, include_output=True)
+    payload["artifacts"] = task_artifacts.list_for_task(db, task)
+    return payload
+
+
+@router.post("/{task_id}/open-artifact")
+def open_artifact(task_id: int, body: dict, db: Session = Depends(get_db)):
+    """打开本任务产出清单内的文件（或定位其所在文件夹）。
+
+    只接受清单内路径（服务端按库比对），不接受任意路径；文件已删除返回 404。
+    """
+    task = db.get(AgentTask, task_id)
+    if task is None:
+        raise HTTPException(404, "任务不存在")
+    path_text = str((body or {}).get("path") or "").strip()
+    if not path_text:
+        raise HTTPException(400, "缺少 path")
+    row = task_artifacts.find_artifact(db, task, path_text)
+    if row is None:
+        raise HTTPException(400, "只允许打开本任务清单内的文件")
+    if not os.path.isfile(row.path):
+        raise HTTPException(404, "文件已不存在")
+    reveal = bool((body or {}).get("reveal"))
+    try:
+        if reveal:
+            subprocess.Popen(
+                ["explorer", f"/select,{row.path}"],
+                creationflags=0x08000000 if os.name == "nt" else 0)
+        else:
+            os.startfile(row.path)  # type: ignore[attr-defined]
+    except OSError as e:
+        raise HTTPException(500, f"打开失败：{e}")
+    return {"opened": row.path, "reveal": reveal}
 
 
 @router.post("/{task_id}/cancel")

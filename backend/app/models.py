@@ -195,6 +195,24 @@ class AgentTask(Base):
     finished_at = Column(DateTime, nullable=True)
 
 
+class TaskArtifact(Base):
+    """任务产出文件：hook/流适配器采集到的本次任务新建或修改文件（只存路径元数据）。"""
+
+    __tablename__ = "task_artifacts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("agent_tasks.id"), nullable=False, index=True)
+    path = Column(String(1000), nullable=False)
+    action = Column(String(10), default="modified")  # created / modified
+    source = Column(String(20), default="")  # hook / pi / codex / zcode / opencode / dsh
+    session_id = Column(String(200), default="")
+    created_at = Column(DateTime, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "path", name="uq_task_artifact_path"),
+    )
+
+
 class DeviceStatus(Base):
     """跨设备状态汇报：A 侧拉取后按 (device, session_id) 保存最新一条。
 

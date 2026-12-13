@@ -145,7 +145,8 @@ def ensure_schema() -> None:
 
     # Skill 管理两张表的补建：对旧库（create_all 时模型尚不存在的情况）兜底
     from .models import (AgentTask, DeviceStatus, Loop, McpMigration, McpTrash,
-                         RemoteAudit, RemoteSession, SkillMigration, SkillTrash)
+                         RemoteAudit, RemoteSession, SkillMigration, SkillTrash,
+                         TaskArtifact)
 
     Base.metadata.create_all(
         bind=engine,
@@ -155,6 +156,7 @@ def ensure_schema() -> None:
             McpMigration.__table__,
             McpTrash.__table__,
             AgentTask.__table__,
+            TaskArtifact.__table__,
             Loop.__table__,
             DeviceStatus.__table__,
             RemoteSession.__table__,

@@ -498,7 +498,7 @@ export function DevicesPage() {
 
       <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold">{t("发现的设备（同一局域网，尚未配对）")}</h2>
+          <h2 className="text-sm font-semibold">{t("发现的设备（尚未配对）")}</h2>
           <span className="flex-1" />
           <Button type="button" size="sm" variant="outline" onClick={() => setManualAddOpen(true)}>
             {t("手动添加 IP")}

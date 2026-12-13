@@ -4,22 +4,25 @@ English | [简体中文](README.zh-CN.md)
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/eogee/badge.svg)](https://hub.xerj.org/contributors/eogee)
 
-## Promotion: EOGEE × Qoder Ambassador Gift
+## Promotion
 
 <p align="center">
-  <a href="https://eogee.com/activity/8"><img src="assets/qoder-ambassador-banner-en.png" width="100%" alt="Qoder Ambassador Gift — 2-week free trial, 300 credits plus an extra 500 for new users"></a>
+  <a href="https://eogee.com/activity/8"><img src="assets/promo-qoder-banner-en.png" width="100%" alt="EOGEE × Qoder Ambassador Gift: 2-week free trial for new users, 300 credits plus an extra 500"></a>
 </p>
 
-Qoder is an agentic workbench for AI coding. Register Qoder through EOGEE's ambassador invite link and new users can claim the "Ambassador Gift":
+Qoder Ambassador Gift: new users who register through EOGEE's invite link get a 2-week free trial and 300 + an extra 500 credits, valid until March 31, 2027. [Claim here](https://eogee.com/activity/8)
 
-- **2-week free trial**: enjoy Qoder Pro-tier benefits right after registration
-- **300 credits + an extra 500 credits**: claimed via the ambassador invite link (China site)
-- Benefits on the international site follow that site's activity page; the China and international sites use separate account systems
-- Valid until **March 31, 2027**, one claim per user
+<p align="center">
+  <a href="https://eogee.com/activity/9"><img src="assets/promo-tencent-banner-en.png" width="100%" alt="EOGEE × Tencent Cloud new-user benefits: China-site servers from CNY 68/year, buy 1 year get 3 months, international Lighthouse up to 80% off"></a>
+</p>
 
-**Entry**: the [activity page](https://eogee.com/activity/8) (pick the China or international entrance there), or go straight to the [China-site sign-up link](https://qoder.cn/activities?code=9FQBEV) / [international sign-up link](https://qoder.com/activities?code=XMPE9J).
+Tencent Cloud new-user benefits: China-site servers from CNY 68/year with buy-1-year-get-3-months, and international Lighthouse plans up to 80% off — see the live offers via EOGEE's exclusive link. [Claim here](https://eogee.com/activity/9)
 
-> Benefit interpretation and issuance are handled by Qoder officially.
+<p align="center">
+  <a href="https://eogee.com/zhishu"><img src="assets/promo-zhishu-banner-en.png" width="100%" alt="ZhiShu: a self-growing vertical-domain knowledge base for both humans and agents, privately deployable"></a>
+</p>
+
+ZhiShu: a privately deployable knowledge base for both humans and agents, distilling files into trustworthy, traceable and rollback-capable knowledge assets. [Learn more](https://eogee.com/zhishu)
 
 ---
 
@@ -33,9 +36,9 @@ Qoder is an agentic workbench for AI coding. Register Qoder through EOGEE's amba
 | **MCP Management** | Auto-discovery and **one-click install** of MCP servers on all supported tools, cross-tool migration (validated by a transport capability matrix), snapshot recycle bin, automatic/custom **descriptions**; secrets are masked/encrypted throughout |
 | **API Switching** | One-click provider / model / API-key switching for Claude Code and Codex, with automatic backup, atomic writes, and DPAPI-encrypted key storage |
 | **Local Models** | Turn any `.gguf` model into an OpenAI-compatible local/LAN API service in one click: engine auto-download by GPU, model library scanning, VRAM risk assessment; built-in llama.cpp / Strata dual-engine switch (Strata uses the official signed update feed with upgrade / rollback / dry-run); Strata adds **one-click GGUF preparation** (trunk split / private pack / expert profile / MTP → run config, about a minute in our measurement) and **managed inference settings** in the style of the llama.cpp panel (edit in place, no JSON picking) |
-| **Task Dispatch** | Run any of the supported tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving, cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported |
+| **Task Dispatch** | Run any of the supported tools in **headless mode** as background tasks: dispatch-and-return, three pre-flight checks (engine ready / config ready / real connectivity), queue polling, output archiving with per-run file links (open / reveal in folder), cancel & timeout, and tasks survive closing the window; recurring tasks (once / interval / daily / weekly) and per-task skill injection are supported |
 | **Notifications** | Two independent channels — phone push (ntfy) and desktop toasts — with remote answering of agent questions and permission approval from your phone |
-| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: LAN discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces. This machine can also enable its built-in host so others can control it across networks, or open a remote desktop to other machines itself — Airhand encrypted channel with a built-in official relay |
+| **Device Networking** | CrossDevice (MIT) as the controlled-device runtime: automatic device discovery, one-confirmation pairing, remote commands / screenshots / file transfer / task history; the device capability can be installed as a skill for agents in your workspaces. A built-in Airhand channel lets this machine act as a host controlled across networks, or open a remote desktop to other machines over the internet — official relay out of the box, no server of your own |
 | **Interface language** | Switch the UI between Chinese and English from the `中 / EN` control at the bottom of the sidebar; the choice is persisted locally and defaults to your system language on first launch |
 
 ---
@@ -317,7 +320,7 @@ None of the supported CLI tools has a "use this skill" command-line argument —
 
 - **Dispatch-and-return**: the API only creates the task row and hands it to a background thread pool (concurrency 5 by default, tunable via `A4AGENT_TASK_CONCURRENCY`); it does not wait for results
 - State machine: `queued → running → completed / failed / timeout / canceled / precheck failed`; the UI polls every 2 seconds and the poller stops itself when everything is idle
-- The "view output" dialog shows the engine's full output (long outputs return only the tail — the file always holds everything) and per-step pre-check timings
+- The "view output" dialog shows the engine's full output (long outputs return only the tail — the file always holds everything), per-step pre-check timings, and a **list of files created or modified by this run** — click to open one, or reveal it in its folder
 - Supports **cancel** (kills the whole process tree — node shims spawn children), task history, and delete (output file removed with it)
 - Timeout defaults to 10 minutes (5–60 selectable); on expiry the process tree is killed and the task marked timeout
 - Output lands in `%APPDATA%\a4agent\task_outputs\<task id>.jsonl|md`, alongside other runtime data
@@ -349,12 +352,12 @@ Two independent channels keep you off the desk, in **one unified format** across
 
 ## Device Networking (CrossDevice Remote Control)
 
-Device Networking page: paired devices and LAN-discovered devices in separate sections, with remote command, screenshot, file and task-history entries on each card and the node runtime status always visible:
+Device Networking page: local hosts (node / cross-network host), paired devices and auto-discovered devices in separate sections, with remote command, screenshot, file and task-history entries on each card and runtime status always visible:
 
-![Device Networking page — paired devices and LAN discovery](assets/screenshots/devices-en.png)
+![Device Networking page — paired devices and auto-discovery](assets/screenshots/devices-en.png)
 
 - The "Device Networking" page manages [CrossDevice](https://github.com/eogee/CrossDevice) (MIT) as the controlled-device runtime: a4agent launches and supervises the local node as an independent subprocess (auto-restart on exit, a circuit breaker after 5 consecutive fast crashes, automatic certificate generation when missing), and supports **named multi-instance** — every instance in the settings list is launched and guarded independently
-- With a4agent installed on both machines, devices in the same LAN appear automatically under "Discovered Devices" via UDP broadcast (roughly a 10-second heartbeat, 30 seconds without frames marks a device offline); the broadcast only makes devices visible and **never grants trust by itself**
+- With a4agent installed on both machines, devices on the same subnet appear automatically under "Discovered Devices" via UDP broadcast (roughly a 10-second heartbeat, 30 seconds without frames marks a device offline; for subnets the broadcast cannot reach, add the IP manually and pair from there); the broadcast only makes devices visible and **never grants trust by itself**
 - **One-confirmation pairing**: click "Pair" on the controller → the controlled side's a4agent pops a confirmation window (showing the source IP) → once confirmed, a one-time 6-digit pairing code is displayed on screen (5-minute validity) → enter the code on the controller → the connection is established; remote commands, screenshots, file transfer and task history then work without manual setup. **A system toast announces incoming pairing requests** on the controlled side, so the Device Networking page doesn't need to be open to catch the moment
 - If the controlled side clicks "Reject", no connection is made; exceeding the guess limit (5 by default) voids the pairing session; every success, failure and rejection is recorded in the controlled side's audit log
 - Credentials of paired devices (tokens and certificate fingerprints) are stored locally encrypted with Windows DPAPI and are never returned in plain text through the API or files; a certificate fingerprint change is rejected, and the fingerprint can be reset from the Device Networking page to reconnect

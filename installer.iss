@@ -27,6 +27,10 @@
 #ifndef HostDir
   #define HostDir "build\airhand_host"
 #endif
+; 文件事件发射器（任务产出文件链接，build.py 暂存产物）；未暂存时跳过
+#ifndef HookDir
+  #define HookDir "build\hook_spool"
+#endif
 ; WebView2 官方 Evergreen Bootstrapper（build.py 下载/暂存）；未暂存时跳过自动安装
 #ifndef WebView2Dir
   #define WebView2Dir "build\webview2"
@@ -99,6 +103,10 @@ Source: "{#SidecarDir}\airhand-sidecar.exe"; DestDir: "{app}\airhand_sidecar"; F
 #if FileExists(HostDir + "\airhand-host.exe")
 Source: "{#HostDir}\airhand-host.exe"; DestDir: "{app}\airhand_host"; Flags: ignoreversion
 #endif
+; 文件事件发射器（被宿主 hook 调用，一次性进程；只写路径元数据到 %APPDATA%\a4agent\hooks_spool）。
+#if FileExists(HookDir + "\a4agent-hook.exe")
+Source: "{#HookDir}\a4agent-hook.exe"; DestDir: "{app}\hook_spool"; Flags: ignoreversion
+#endif
 ; WebView2 Evergreen Bootstrapper：解到临时目录，安装阶段按需静默运行，结束后删除。
 #if FileExists(WebView2Dir + "\MicrosoftEdgeWebview2Setup.exe")
 Source: "{#WebView2Dir}\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}\a4agent"; Flags: deleteafterinstall
@@ -123,6 +131,8 @@ Type: filesandordirs; Name: "{app}\node_runtime"
 Type: filesandordirs; Name: "{app}\airhand_sidecar"
 ; 跨网被控端：运行期数据在 %APPDATA%\a4agent\airhand_host，安装目录只含 exe，兜底清理
 Type: filesandordirs; Name: "{app}\airhand_host"
+; 文件事件发射器：安装目录只含 exe，spool 在用户数据目录，兜底清理
+Type: filesandordirs; Name: "{app}\hook_spool"
 ; 卸载后移除 {app} 空目录（unins000.exe 自删除时序可能导致目录移除被跳过）
 Type: dirifempty; Name: "{app}"
 

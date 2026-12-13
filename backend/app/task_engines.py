@@ -214,7 +214,8 @@ def _host_port_of(url: str) -> tuple:
     return (parsed.hostname or "").lower(), parsed.port
 
 
-def engine_env(tool: str) -> dict:
+def engine_env(tool: str, task_id: int | None = None,
+               spool_dir: str | None = None) -> dict:
     """引擎子进程的完整环境（预检与正式执行共用同一份，防止两处行为分叉）。
 
     除继承当前进程环境外，按端修正：
@@ -226,6 +227,8 @@ def engine_env(tool: str) -> dict:
     - pi：显式指向 a4agent 写配置的 agent 目录，避免两侧配置位置分叉。
     - zcode：IDE 自带内核找不到内置 provider 模板、个人 provider 配置可能
       残留与 CLI 同 id 不同上游的旧规则（详见 zcode_runtime_env）。
+    - 任务正式执行（task_id 非空）：注入文件事件归属所需的任务号与 spool 目录；
+      预检不传 task_id，保持与正式执行之外的调用零差异。
     """
     env = dict(os.environ)
     _drop_dead_loopback_proxy(env)
@@ -238,6 +241,10 @@ def engine_env(tool: str) -> dict:
         env["PI_CODING_AGENT_DIR"] = str(config_manager.pi_agent_dir())
     elif tool == "zcode":
         env.update(zcode_runtime_env())
+    if task_id is not None:
+        env["A4AGENT_TASK_ID"] = str(task_id)
+        if spool_dir:
+            env["A4AGENT_HOOK_SPOOL"] = str(spool_dir)
     return env
 
 

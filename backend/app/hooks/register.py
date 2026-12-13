@@ -25,8 +25,12 @@ from . import dsh_register
 
 logger = logging.getLogger(__name__)
 
-# 命令归属标识：a4agent 的 hook 命令形如 "C:\...\a4agent.exe" hook [agent]
-OWN_COMMAND_PATTERN = re.compile(r"a4agent[^\"']*\s+hook\b|\ba4agent\b.*\bhook\b", re.IGNORECASE)
+# 命令归属标识：旧通知 hook 形如 "C:\...\a4agent.exe" hook [agent]；
+# 文件事件发射器形如 "...\hook_spool\a4agent-hook.exe" [agent]（开发态回退
+# spool_emit.py）。卸载时两类都要能识别，否则会留下孤儿配置。
+OWN_COMMAND_PATTERN = re.compile(
+    r"a4agent[^\"']*\s+hook\b|\ba4agent\b.*\bhook\b|a4agent-hook|spool_emit",
+    re.IGNORECASE)
 
 CODEX_MARKER_START = "# >>> a4agent hooks >>>"
 CODEX_MARKER_END = "# <<< a4agent hooks <<<"
@@ -49,8 +53,29 @@ def default_hook_command(agent: str | None = None) -> str:
     return f'"{sys.executable}" "{entry}" hook{suffix}'
 
 
+def default_artifact_hook_command(agent: str | None = None) -> "str | None":
+    """文件事件 hook 命令（PostToolUse 用）。
+
+    打包态：安装目录 ``hook_spool\\a4agent-hook.exe``（毫秒级发射器）；
+    开发态：优先仓内 release 构建，其次 ``python spool_emit.py`` 慢速回退。
+    打包态缺可执行文件时返回 None —— 调用方跳过文件事件注册，不写入
+    注定失效的命令。
+    """
+    suffix = f" {agent}" if agent else ""
+    frozen = getattr(sys, "frozen", False)
+    if frozen:
+        exe = Path(sys.executable).resolve().parent / "hook_spool" / "a4agent-hook.exe"
+        return f'"{exe}"{suffix}' if exe.is_file() else None
+    exe = (Path(__file__).resolve().parents[1] / "hook_spool" / "target"
+           / "release" / "a4agent-hook.exe")
+    if exe.is_file():
+        return f'"{exe}"{suffix}'
+    entry = Path(__file__).resolve().parent / "spool_emit.py"
+    return f'"{sys.executable}" "{entry}"{suffix}'
+
+
 def _is_own_command(command: str) -> bool:
-    return bool(command) and "hook" in command and "a4agent" in command.lower()
+    return bool(command) and bool(OWN_COMMAND_PATTERN.search(command))
 
 
 def _settings_home() -> Path:
@@ -76,7 +101,20 @@ def _blocks_with_command(blocks_template: list, hook_command: str) -> list:
     return blocks
 
 
-def register_json_hooks(settings_path: Path, hook_command: str) -> bool:
+def _event_plan(hook_command: str, artifact_command: "str | None") -> dict:
+    """事件 → 块模板；文件事件（PostToolUse）用发射器命令，其余用通知 hook 命令。
+
+    matcher 用 `*`：Qoder/WorkBuddy/ZCode 的文件工具名未经实测，宽匹配 + 发射器
+    端「无路径即静默退出」比窄匹配漏采更可靠。
+    """
+    plan = {event: blocks for event, blocks in _EVENT_BLOCKS.items()}
+    if artifact_command:
+        plan["PostToolUse"] = [{"matcher": "*", "hooks": [{}]}]
+    return plan
+
+
+def register_json_hooks(settings_path: Path, hook_command: str,
+                        artifact_command: "str | None" = None) -> bool:
     settings: dict = {}
     try:
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -89,7 +127,8 @@ def register_json_hooks(settings_path: Path, hook_command: str) -> bool:
     settings["hooks"] = hooks
 
     changed = False
-    for event, blocks in _EVENT_BLOCKS.items():
+    for event, blocks in _event_plan(hook_command, artifact_command).items():
+        cmd = artifact_command if event == "PostToolUse" and artifact_command else hook_command
         raw = hooks.get(event)
         event_list = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
         # 先剔除本工具的历史命令再按当前命令重建（而非「已存在就跳过」）：
@@ -99,7 +138,7 @@ def register_json_hooks(settings_path: Path, hook_command: str) -> bool:
                 if not (isinstance(b, dict)
                         and any(_is_own_command(h.get("command", ""))
                                 for h in (b.get("hooks") or []) if isinstance(h, dict)))]
-        new_list = kept + _blocks_with_command(blocks, hook_command)
+        new_list = kept + _blocks_with_command(blocks, cmd)
         if new_list != event_list:
             changed = True
         if new_list:
@@ -198,7 +237,7 @@ def _zcode_own_commands(config: dict) -> list[tuple[str, list]]:
     return found
 
 
-def register_zcode(hook_command: str) -> bool:
+def register_zcode(hook_command: str, artifact_command: "str | None" = None) -> bool:
     path = _zcode_config_path()
     config = _zcode_read(path)
     hooks = config.get("hooks")
@@ -209,7 +248,8 @@ def register_zcode(hook_command: str) -> bool:
     events = hooks.get("events")
     events = events if isinstance(events, dict) else {}
 
-    for event, blocks in _EVENT_BLOCKS.items():
+    for event, blocks in _event_plan(hook_command, artifact_command).items():
+        cmd = artifact_command if event == "PostToolUse" and artifact_command else hook_command
         raw = events.get(event)
         event_list = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
         # 先剔除本工具的历史残留，再按新命令重建，保证同一事件只有一条
@@ -218,7 +258,7 @@ def register_zcode(hook_command: str) -> bool:
                 if not (isinstance(b, dict)
                         and any(_is_own_command(h.get("command", ""))
                                 for h in (b.get("hooks") or []) if isinstance(h, dict)))]
-        new_list = kept + _blocks_with_command(blocks, hook_command)
+        new_list = kept + _blocks_with_command(blocks, cmd)
         if new_list != event_list:
             changed = True
         if new_list:
@@ -270,10 +310,10 @@ def _codex_config_path() -> Path:
     return _settings_home() / ".codex" / "config.toml"
 
 
-def _codex_defs(hook_command: str) -> str:
+def _codex_defs(hook_command: str, artifact_command: "str | None" = None) -> str:
     # TOML 用单引号字面量字符串：Windows 路径的反斜杠无需转义
     cmd = hook_command.replace("'", "''")
-    return f"""[[hooks.Stop]]
+    defs = f"""[[hooks.Stop]]
 [[hooks.Stop.hooks]]
 type = "command"
 command = '{cmd}'
@@ -288,6 +328,16 @@ command = '{cmd}'
 [[hooks.PermissionRequest.hooks]]
 type = "command"
 command = '{cmd}'"""
+    if artifact_command:
+        art = artifact_command.replace("'", "''")
+        defs += f"""
+
+[[hooks.PostToolUse]]
+matcher = "*"
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = '{art}'"""
+    return defs
 
 
 def _codex_marker_block(content: str) -> "str | None":
@@ -299,18 +349,19 @@ def _codex_marker_block(content: str) -> "str | None":
     return content[start:end + len(CODEX_MARKER_END)]
 
 
-def register_codex(hook_command: str) -> bool:
+def register_codex(hook_command: str, artifact_command: "str | None" = None) -> bool:
     path = _codex_config_path()
     try:
         content = path.read_text(encoding="utf-8")
     except OSError:
         content = ""
 
+    defs = _codex_defs(hook_command, artifact_command)
     existing = _codex_marker_block(content)
     if existing is not None:
         # 块在但命令可能已过期（如开发态补上 desktop.py 路径、python 换版本），
         # 逐字比对而非"见到 marker 就跳过"，否则旧命令会永久留在宿主里。
-        want = f"{CODEX_MARKER_START}\n{_codex_defs(hook_command)}\n{CODEX_MARKER_END}"
+        want = f"{CODEX_MARKER_START}\n{defs}\n{CODEX_MARKER_END}"
         if existing == want:
             return False
         content = content.replace(existing, want, 1)
@@ -319,7 +370,7 @@ def register_codex(hook_command: str) -> bool:
     if re.search(r"a4agent.*\bhook\b", content):
         return False  # 已注册（含 Codex 规范化后的内联格式）
 
-    defs = f"{CODEX_MARKER_START}\n{_codex_defs(hook_command)}\n{CODEX_MARKER_END}"
+    block = f"{CODEX_MARKER_START}\n{defs}\n{CODEX_MARKER_END}"
     features_match = re.search(r"^\[features\]\s*$", content, re.MULTILINE)
     if features_match:
         # 已有 [features] 表：仅当表内尚无 hooks 键时插入，避免重复键
@@ -331,7 +382,7 @@ def register_codex(hook_command: str) -> bool:
             content = content[:insert_at] + "\nhooks = true" + content[insert_at:]
         content = content.rstrip() + "\n\n" + defs + "\n"
     else:
-        block = f"{CODEX_MARKER_START}\n[features]\nhooks = true\n\n{_codex_defs(hook_command)}\n{CODEX_MARKER_END}"
+        block = f"{CODEX_MARKER_START}\n[features]\nhooks = true\n\n{defs}\n{CODEX_MARKER_END}"
         content = (content.rstrip() + "\n\n" if content.strip() else "") + block + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
@@ -420,7 +471,8 @@ def _engine_paths() -> dict:
     }
 
 
-def register_engine(engine: str, hook_command: str | None = None) -> dict:
+def register_engine(engine: str, hook_command: str | None = None,
+                    artifact_command: str | None = None) -> dict:
     """注册单引擎 hook；返回 {registered, changed, detail}。"""
     if engine not in ENGINES:
         return {"registered": False, "detail": f"未知引擎：{engine}"}
@@ -429,17 +481,22 @@ def register_engine(engine: str, hook_command: str | None = None) -> dict:
         return dsh_register.register_dsh()
     if engine == "opencode":
         return register_opencode()
+    if artifact_command is None:
+        artifact_command = default_artifact_hook_command(
+            None if engine == "claude" else engine)
     if engine == "codex":
-        changed = register_codex(hook_command or default_hook_command("codex"))
+        changed = register_codex(hook_command or default_hook_command("codex"),
+                                 artifact_command)
         return {"registered": True, "changed": changed,
                 "detail": "已注册" if changed else "此前已注册"}
     if engine == "zcode":
-        changed = register_zcode(hook_command or default_hook_command("zcode"))
+        changed = register_zcode(hook_command or default_hook_command("zcode"),
+                                 artifact_command)
         return {"registered": True, "changed": changed,
                 "detail": "已注册" if changed else "此前已注册"}
     path = _engine_paths()[engine]
     changed = register_json_hooks(path, hook_command or default_hook_command(
-        None if engine == "claude" else engine))
+        None if engine == "claude" else engine), artifact_command)
     return {"registered": True, "changed": changed,
             "detail": "已注册" if changed else "此前已注册"}
 
@@ -461,6 +518,29 @@ def unregister_engine(engine: str) -> dict:
 def workbuddy_registered() -> bool:
     """单端轻量探测：会话雷达每 60s 复查一次，不能每次都读七端状态。"""
     return _json_hooks_registered(_engine_paths()["workbuddy"])
+
+
+def upgrade_registered() -> dict:
+    """把「已注册」引擎的 hook 条目收敛到当前版本（新增文件事件 / 修复旧命令）。
+
+    只处理状态为已注册的引擎；用户没注册过的端一律不碰。应用启动时在后台线程
+    调用：老版本只注册过通知 hook，不收敛的话文件事件对老用户永远不生效。
+    """
+    out: dict = {}
+    try:
+        status = registration_status()
+    except Exception:  # noqa: BLE001 - 状态读取失败不影响启动
+        logger.exception("读取 hook 注册状态失败")
+        return out
+    for engine, info in status.items():
+        if not info.get("registered"):
+            continue
+        try:
+            result = register_engine(engine)
+            out[engine] = bool(result.get("changed"))
+        except Exception:  # noqa: BLE001 - 升级失败只记日志
+            logger.exception("升级 %s 的 hook 注册失败", engine)
+    return out
 
 
 def registration_status() -> dict:

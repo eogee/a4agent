@@ -177,6 +177,51 @@ def test_timeout_kills_process_and_records_timeout(env, monkeypatch):
     db.close()
 
 
+def test_cancel_stale_running_row_without_executor_lands_terminal(env):
+    """应用重启遗留的僵尸 running 行：没有进程也没有会收尾的 worker，
+    cancel 必须直接把它落成 cancelled，不能只回一句「已标记」让行永远执行中。"""
+    db = env.maker()
+    task = _new_task(db, status=task_runner.RUNNING, started_at=datetime.now())
+    db.close()
+
+    control = env.maker()
+    result = task_runner.cancel(task.id, control)
+    assert result["cancelled"] is True
+
+    check = env.maker()
+    row = check.get(AgentTask, task.id)
+    assert row.status == task_runner.CANCELLED
+    assert row.finished_at is not None
+    assert "执行进程已不存在" in row.error_summary
+    check.close()
+    control.close()
+
+
+def test_sweep_orphans_marks_leftover_rows(env):
+    """启动清扫：崩溃/强杀遗留的 running/pending 行统一落 failed 并写明原因。"""
+    db = env.maker()
+    running = _new_task(db, status=task_runner.RUNNING, started_at=datetime.now())
+    pending = _new_task(db, status=task_runner.PENDING)
+    done = _new_task(db, status=task_runner.SUCCESS, finished_at=datetime.now())
+    running_id, pending_id, done_id = running.id, pending.id, done.id
+    db.close()
+
+    swept = task_runner.sweep_orphans()
+    assert swept == 2
+
+    check = env.maker()
+    row = check.get(AgentTask, running_id)
+    assert row.status == task_runner.FAILED
+    assert "中断" in row.error_summary
+    assert row.finished_at is not None
+    row = check.get(AgentTask, pending_id)
+    assert row.status == task_runner.FAILED
+    assert "未执行" in row.error_summary
+    # 终态行不受影响
+    assert check.get(AgentTask, done_id).status == task_runner.SUCCESS
+    check.close()
+
+
 def test_cancel_running_task(env, monkeypatch):
     _fake_engine(monkeypatch, "import time; time.sleep(20); print('x')")
     db = env.maker()

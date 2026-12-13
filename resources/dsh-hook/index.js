@@ -16,7 +16,7 @@
 // 任何异常（a4agent 未启动、超时、推送失败）都返回 null，由插件放行 DSH 原生
 // 交互，绝不把 DSH 卡死。
 
-import { readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -139,6 +139,57 @@ async function handleApprovalRequest(req) {
 }
 
 /**
+ * 任务产出文件：把工具调用里明确出现的文件路径追加到 a4agent 的 hook spool。
+ *
+ * 只在 a4agent 无头任务里启用（A4AGENT_TASK_ID 存在）；交互会话不挂监听，
+ * 零额外开销。只写路径元数据，不落任何文件内容；任何异常静默吞掉。
+ */
+function reportToolArtifact(exec) {
+  const taskId = process.env.A4AGENT_TASK_ID;
+  if (!taskId || !/^\d+$/.test(taskId)) return;
+  const name = String(exec?.name || '');
+  const lower = name.toLowerCase();
+  const args = exec?.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
+  const paths = [];
+  for (const key of ['file_path', 'filePath', 'path', 'notebook_path']) {
+    const v = args[key];
+    if (typeof v === 'string' && v.trim()) paths.push(v.trim());
+  }
+  if (Array.isArray(args.file_paths)) {
+    for (const v of args.file_paths) {
+      if (typeof v === 'string' && v.trim()) paths.push(v.trim());
+    }
+  }
+  if (!paths.length) {
+    for (const v of Object.values(args)) {
+      if (typeof v === 'string' && (v.includes('*** Add File:') || v.includes('*** Update File:'))) {
+        for (const line of v.split(/\r?\n/)) {
+          const t = line.trim();
+          for (const prefix of ['*** Add File:', '*** Update File:', '*** Move to:']) {
+            if (t.startsWith(prefix)) paths.push(t.slice(prefix.length).trim());
+          }
+        }
+      }
+    }
+  }
+  if (!paths.length) return;
+  const spool = process.env.A4AGENT_HOOK_SPOOL
+    || (process.env.APPDATA ? join(process.env.APPDATA, 'a4agent', 'hooks_spool') : '');
+  if (!spool) return;
+  mkdirSync(spool, { recursive: true });
+  const record = {
+    task_id: taskId,
+    session_id: '',
+    agent: 'dsh',
+    tool: name,
+    paths,
+    cwd: process.cwd(),
+    ts: Date.now(),
+  };
+  appendFileSync(join(spool, `${taskId}.jsonl`), `${JSON.stringify(record)}\n`, 'utf-8');
+}
+
+/**
  * 插件入口。
  * @param ctx cordis 插件上下文
  * @param config 插件配置 { phone?, taskComplete?, questionAsked?, permissionRequest? }
@@ -171,6 +222,18 @@ function apply(ctx, config = {}) {
         handleTaskComplete(session, data.turn).catch((error) =>
           ctx.logger.warn(`a4agent-dsh-hook: 任务完成通知失败: ${String(error)}`));
       }
+    });
+  }
+
+  // ── 任务产出文件：无头任务里记录工具写出的文件路径（旁路，不影响执行）──
+  if (process.env.A4AGENT_TASK_ID) {
+    ctx.on('tools/execute', async (exec, next) => {
+      try {
+        reportToolArtifact(exec);
+      } catch (error) {
+        ctx.logger.warn(`a4agent-dsh-hook: 产出文件记录失败: ${String(error)}`);
+      }
+      return next();
     });
   }
 

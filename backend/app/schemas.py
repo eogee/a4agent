@@ -244,11 +244,22 @@ class TaskOut(BaseModel):
     skills: list[SkillRef] = []
 
 
+class TaskArtifactOut(BaseModel):
+    """任务产出文件（只含路径元数据）。"""
+
+    path: str
+    rel: str = ""
+    kind: str = "modified"  # created / modified
+    exists: bool = True
+
+
 class TaskDetail(TaskOut):
     output: str = ""
     output_truncated: bool = False
     # 回收依据摘要（目标根 / 已建条目 / 跳过项），仅详情回传，便于排查残留
     skill_links: dict = {}
+    # 本次任务新建/修改的文件（hook 事件 + 引擎输出兜底采集）
+    artifacts: list[TaskArtifactOut] = []
 
 
 # ---------------- 循环任务 ----------------

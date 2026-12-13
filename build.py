@@ -454,6 +454,35 @@ def _stage_host() -> Path | None:
     return stage
 
 
+def _stage_hook() -> Path | None:
+    """把文件事件发射器 a4agent-hook.exe 暂存到 build/hook_spool/。
+
+    源码与构建命令见 backend/app/hook_spool/（cargo build --release）。
+    源候选：环境变量 A4AGENT_HOOK_EXE → 仓内 release 构建 → 已暂存副本。
+    """
+    candidates: list[Path] = []
+    env = os.environ.get("A4AGENT_HOOK_EXE")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(ROOT / "backend" / "app" / "hook_spool" / "target"
+                      / "release" / "a4agent-hook.exe")
+    stage = ROOT / "build" / "hook_spool"
+    candidates.append(stage / "a4agent-hook.exe")
+    src = next((c for c in candidates if c.is_file()), None)
+    if src is None:
+        print("警告：未找到 a4agent-hook.exe（文件事件发射器），跳过暂存——"
+              "本次安装包的任务产出文件列表将不可用（可用 A4AGENT_HOOK_EXE 指定）")
+        return None
+    stage.mkdir(parents=True, exist_ok=True)
+    dst = stage / "a4agent-hook.exe"
+    if src.resolve() != dst.resolve():
+        shutil.copy2(src, dst)
+        print(f"已暂存文件事件发射器：{dst}（源：{src}）")
+    else:
+        print(f"已暂存文件事件发射器（沿用）：{stage}")
+    return stage
+
+
 def _webview2_signature_ok(path: Path) -> bool:
     """用 PowerShell 读 Authenticode 签名，Status 必须是 Valid。
 
@@ -525,7 +554,8 @@ def _run_installer(version: str, iscc: Path, node_runtime_dir: Path | None,
                    python_embed_dir: Path | None = None,
                    sidecar_dir: Path | None = None,
                    host_dir: Path | None = None,
-                   webview2_dir: Path | None = None) -> None:
+                   webview2_dir: Path | None = None,
+                   hook_dir: Path | None = None) -> None:
     print(f"\n编译 Inno Setup 安装包（版本 {version}）...")
     cmd = [str(iscc), "installer.iss", f"/DMyAppVersion={version}"]
     # node 三件与内嵌解释器同落 build\node_runtime\（python 在其 python/ 子目录），
@@ -543,6 +573,9 @@ def _run_installer(version: str, iscc: Path, node_runtime_dir: Path | None,
     if host_dir is not None:
         rel = Path(os.path.relpath(host_dir, ROOT))
         cmd.append(f"/DHostDir={rel}")
+    if hook_dir is not None:
+        rel = Path(os.path.relpath(hook_dir, ROOT))
+        cmd.append(f"/DHookDir={rel}")
     if webview2_dir is not None:
         rel = Path(os.path.relpath(webview2_dir, ROOT))
         cmd.append(f"/DWebView2Dir={rel}")
@@ -571,11 +604,17 @@ def main() -> None:
         python_embed_dir = _stage_python_embed()
         sidecar_dir = _stage_sidecar()
         host_dir = _stage_host()
+        hook_dir = _stage_hook()
         if sidecar_dir is None or host_dir is None:
             # 静默降级出的「无远控组件」安装包会在用户机上表现为
             # 「远程控制服务未运行」，安装包构建阶段直接失败拦下
             print("\n安装包构建中止：缺少跨网远控组件（control sidecar 或 被控端 host）。"
                   "\n可用 A4AGENT_SIDECAR_EXE / A4AGENT_HOST_EXE 指定产物后重试。")
+            sys.exit(1)
+        if hook_dir is None:
+            # 缺发射器 = 任务产出文件列表静默不可用，同样在构建阶段拦下
+            print("\n安装包构建中止：缺少文件事件发射器 a4agent-hook.exe。"
+                  "\n可用 A4AGENT_HOOK_EXE 指定产物后重试。")
             sys.exit(1)
         webview2_dir = _stage_webview2()
         iscc = _find_iscc(args.iscc)
@@ -587,7 +626,7 @@ def main() -> None:
             )
             sys.exit(1)
         _run_installer(version, iscc, node_runtime_dir, python_embed_dir, sidecar_dir,
-                       host_dir, webview2_dir)
+                       host_dir, webview2_dir, hook_dir)
 
 
 if __name__ == "__main__":
