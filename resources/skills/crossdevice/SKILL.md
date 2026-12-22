@@ -1,11 +1,11 @@
 ---
 name: crossdevice
-description: 控制局域网内已配对的 Windows 设备（远程命令、截屏、文件上传下载、任务历史），并查询对端设备上各宿主会话的进度状态（hook 自动上报）。当任务需要在另一台机器上执行命令、取文件、看屏幕、跑长命令，或需要了解/跟进另一台设备上正在运行的会话进度时使用。经本机 a4agent 本地 API 调用，仅限已配对设备。
+description: 控制已配对的 Windows 设备（局域网直连，或经 a4agent 官方中继的跨网会话）：远程命令、截屏、文件上传下载（跨网文件传输仅走打洞直连）、任务历史，并查询对端设备上各宿主会话的进度状态（hook 自动上报）。当任务需要在另一台机器上执行命令、取文件、看屏幕、跑长命令，或需要了解/跟进另一台设备上正在运行的会话进度时使用。经本机 a4agent 本地 API 调用，仅限已配对设备。
 ---
 
 # CrossDevice 设备控制（经 a4agent）
 
-本机 a4agent 内嵌 CrossDevice 设备运行时：局域网内**已配对**的 Windows 设备可以被你远程操作——执行命令、截屏、上传/下载文件、查询任务历史。连接与凭据由 a4agent 托管，你只需要调本机 HTTP 接口。
+本机 a4agent 内嵌 CrossDevice 设备运行时：**已配对**的 Windows 设备可以被你远程操作——执行命令、截屏、上传/下载文件、查询任务历史。设备在同一局域网时走设备运行时直连（快）；不在局域网时走 a4agent 远程会话通道（经 Airhand 中继建连 + 两端打洞直连，需要设备持有者提供的控制码，见下方「跨网设备」节）。**跨网下文件传输与大块数据仅走打洞直连（无直连即失败，不回落中继）**。连接与凭据由 a4agent 托管，你只需要调本机 HTTP 接口。
 
 ## 第一步：找到 a4agent 本地接口地址
 
@@ -25,7 +25,7 @@ GET {base}/api/v1/devices/overview
 
 返回：`devices`（已配对设备清单：name / ip / port / hostname / device_id / identity）、`endpoints`（操作接口速查）、`notes`（使用边界）。**设备清单以本次返回为准**——设备会增减、上下线，不要依赖历史记忆。
 
-## 第三步：按设备名调用操作接口
+## 第三步：按设备名调用操作接口（局域网直连，设备可达时优先）
 
 | 操作 | 调用 | 说明 |
 |---|---|---|
@@ -54,14 +54,83 @@ curl -s -X POST "$BASE/api/v1/devices/pc-a/exec" \
 curl -s "$BASE/api/v1/devices/pc-a/job/<job_id>?wait=30"
 ```
 
+## 跨网设备（不在同一局域网）：经远程会话的设备业务
+
+局域网接口超时/不通、但设备仍在线时，改用远程会话通道（Airhand 中继 + 两端打洞直连）。它和被控端「远程桌面」是同一条端到端加密连接，设备业务（exec、文件、截屏等）经这条会话转发，语义与局域网接口一致。**跨网文件传输（`fs.read`/`fs.write`/`fs.upload`）与大块数据（>48KiB 的请求/结果，如 `screen` PNG、大段 stdout）只走打洞直连、仅支持这种方式**：中继只承载信令与小控制业务，文件数据不再回落中继。前提：被控端 a4agent 设备页「本机被控端（跨网）」卡片的「允许远程控制」已打开；控制码/配对码由设备持有者提供。
+
+```http
+# 1) 预检（首次调用按需拉起本机 sidecar，约 1–3 秒；轮询到 sidecar.relay.connected=true 再连）
+GET /api/v1/devices/{name}/remote/status
+→ {config:{relay, configured, official, defaultRelay, ...}, sidecar:{state:"ready|starting|failed", relay:{connected, state, lastError}, sessions:[{sid, deviceId, path, state, direct, bulkReady, bulkBroken}]}, binding:{hostKey?, lastCode?}, history:[...]}
+
+# 2) 连接（code=被控端卡片上的 6 位「控制码」；优先复用 remote/status 里 binding.lastCode=
+#    上次成功连接的控制码，没有或失效再向持有者要当前控制码；首次连接/对端重装后还要 pairing「配对码」）
+POST /api/v1/devices/{name}/remote/connect
+{"code": "123456", "pairing": "首次可选", "clipboardSync": false}
+→ 200 {"sid": 1, "hostKey": "...", "path": "relay", "bindingRequired": false, "bound": true, "clipboardMode": "...", "officialRelay": true, ...}
+# 注意：connect 成功 ≠ 可以传文件；path 恒为 "relay"（不含直连信息）。
+
+# 2.5) 等打洞直连（文件传输/大块数据的前提）：轮询 remote/status，在 sidecar.sessions 里找刚才的 sid，
+#      等 direct=true 且 bulkReady=true 再发 fs.read/fs.write/fs.upload（打洞首轮约 5–10 秒；
+#      失败约按 10s/30s 重试；一直不成功=对端对称 NAT/CGNAT/防火墙阻断，文件传输不可用）
+
+# 3) 设备业务（op/args 语义同局域网）
+POST /api/v1/devices/{name}/remote/device
+{"sid": 1, "op": "exec", "args": {"cmd": "hostname", "shell": "powershell"},
+ "actor": "agent", "sessionId": "可选", "timeoutMs": 120000}
+
+# 4) 断开
+POST /api/v1/devices/{name}/remote/disconnect  {"sid": 1}  → {"disconnected": true}
+```
+
+- **文件传输只走直连（无中继兜底）**：`fs.read`/`fs.write`/`fs.upload` 无论大小都在直连大块通道上传；`screen` 结果、大 stdout 等 >48KiB 的结果同样只走直连。直连未建立时这些请求直接失败 `DIRECT_REQUIRED`；直连在用过之后断开回 `DIRECT_LOST`（本会话大块通道已作废，`resumeOffset` 也救不了——重新 `connect` 建新会话等直连再次就绪后，再按 `resumeOffset` 续传）。小控制业务（probe/info/exec 发起/job 小结果/status/input/fs.workspaces/fs.delete/fs.mkdir/fs.move/fs.checksum）走中继控制面，无需直连。
+
+- **响应形态**：成功 200 `{"reqId": N, "ok": true, "code": "", "data": {...}, "bytes": B}`（业务数据在 `data`）；`timeoutMs` 默认 30000、截断到 1–130 秒，超时回 **202** `{"reqId": N, "ok": false, "code": "RESULT_UNKNOWN", ...}`——带上**同一 `reqId`** 重发同一请求即可（sidecar 按 `(sid, reqId)` 幂等去重：不重复执行，会等/取回同一结果）。失败为 4xx/5xx，错误码看 `detail.code`。
+- **actor 必须如实填 `"agent"`**（省略即默认），不要填 `"human"`：审计按 actor 记账；`input` 在人工接管期间对 agent 回 `INPUT_LEASE_TAKEN`，填 `"human"` 还需匹配人工接管租约否则同样被拒并记错身份。
+- **单条 args 上限 2 MiB**（sidecar 请求体）；`fs.read`/`fs.write` 单块 ≤1 MiB，`fs.upload` 见下。
+- **首次信任绑定（DD-4）**：connect 返回 `bindingRequired: true` 时须设备所有者明确确认——由所有者在 a4agent「远程桌面」连接对话框点确认，或经其授权后 `POST /api/v1/devices/{name}/remote/bind {"hostKey": "<connect 返回值>", "confirm": true}`；不要擅自绑定。`HOST_KEY_CHANGED` = 对端身份变了，需所有者 `POST /api/v1/devices/{name}/remote/trust/reset` 后重连。
+- **同一设备只留一个会话**：对同一设备再次 connect 会先断掉本机遗留的旧会话（旧 sid 随即失效 → `SESSION_NOT_FOUND`）。会话绑在被控端 Airhand host 进程上：对端退出/重启/被安装器停掉，会话立即断（重连即可）。
+- **会话进度**：跨网设备的宿主会话进度用 `op=status`（经会话读被控端 status 文件）；A 侧 `/devices/{name}/status` 依赖局域网轮询，跨网时通常为空或带 `last_error`。
+
+op 速查（args 与返回 `data`；标「需直连」的 op 只走打洞直连，无直连回 `DIRECT_REQUIRED`）：
+
+| op | args | 返回 data |
+|---|---|---|
+| probe | 无 | `{"reachable": true}` |
+| info | 无 | `{hostname, os, nodeVersion, displays, workspaceRoots, workspaceStaging}` |
+| exec | `{"cmd", "shell": "cmd\|powershell", "cwd?", "timeoutSec?"}` | `{"jobId"}` |
+| job | `{"jobId", "waitSec"}`（waitSec ≤120，默认 0） | `{status, exitCode, stdout, stderr, durationSec}`（stdout/stderr 大时结果落大块→需直连，否则 `DIRECT_REQUIRED`） |
+| status | 无 | `{sessions: [{sessionId, event, state, agent, workspace, summary, ts, ageSeconds, stale}]}`（被控端暂存 status 文件，最新 20 个） |
+| screen | `{"monitor": -1, "maxWidth": 0}`（均可选） | `{pngBase64, width, height}`；PNG 超 48KiB 落大块→需直连；超 1MiB 回 `PAYLOAD_TOO_LARGE`（调小 maxWidth） |
+| fs.workspaces | 无 | `{roots, staging}` |
+| fs.read（需直连） | `{"path", "offset", "length"}`（length 必须显式传，不传=0 直接回 eof；≤1MiB） | `{dataBase64, eof, size}` |
+| fs.write（需直连） | `{"path", "dataBase64"(≤1MiB), "append"}` | `{written, md5}` |
+| fs.upload（需直连） | `{"phase": "begin\|chunk\|commit\|abort", ...}`：begin `{path, size, md5}` → chunk `{uploadId, offset, dataBase64}` → commit `{uploadId}` | begin `{uploadId, resumeOffset, chunkSize}`；chunk `{received}`；commit `{path, size, md5}`（校验用） |
+| fs.delete / fs.mkdir | `{"path"}` | `{deleted: true}` / `{created: true}` |
+| fs.move | `{"src", "dst"}` | `{moved: true}` |
+| fs.checksum | `{"path"}` | `{md5, size}` |
+| input | `{"actions": [...]}` | `{sent, interactive, locked, lease}`（受输入租约约束） |
+
+跨网要点（实测踩过的坑）：
+
+1. **fs.upload 分块 ≤1MiB 原始字节**：node 建议 chunkSize 4MiB，但本机 sidecar 单条请求体上限约 2MB，4MiB 块（base64 后约 5.6MB）会得到 `HTTP 413`——按 1MiB（base64 约 1.4MB）逐块发，commit 校验 md5。
+2. **connect 失败分开处理**：`RELAY_UNREACHABLE` = 本机 sidecar 尚未连上中继（先按 `/remote/status` 等 `sidecar.relay.connected=true`）；`RELAY_NOT_CONFIGURED` = 本机未配中继（「远程桌面」对话框或 `PUT /api/v1/devices/remote/config {"relay":"host:port","relayPin":"64位hex"}`，空串=恢复官方默认）；`CODE_NOT_FOUND` / `HOST_OFFLINE` = 对端离线或控制码已变（请持有者核对）；`PAIRING_REQUIRED` = 需配对码（填 `pairing` 重试）；`PAIRING_FAILED` = 配对码错或配对已暂停；`HOST_BUSY` = 对端会话已满；`RATE_LIMITED(429)` = 重试过密（指数退避）。别连续猛点。
+3. **直连错误（文件传输/大块数据专用）**：`DIRECT_REQUIRED` = 打洞直连尚未建立（轮询 `remote/status` 的 `sessions[].direct` / `bulkReady`；首轮 5–10 秒，失败按约 10s/30s 重试——等待数轮仍不通即对端对称 NAT/CGNAT/防火墙阻断，文件传输不可用：改用对端自行下载/同局域网或 VPN/自建能直连的网络，如实告知用户，不要猛重试）；`DIRECT_LOST` = 直连在用过之后断开、本会话大块通道作废（重新 `connect` 新会话、等 `direct=true` 且 `bulkReady=true` 后重试；`fs.upload` 用 begin 返回的 `resumeOffset` 续传）。不要用 `exec` 长输出或控制面小包 base64 夹带文件内容绕过（违反仅直连口径，且大结果同样落大块→仍需直连）。
+4. **会话绑在被控端应用上**：被控端 a4agent 退出/重启/被安装器停掉，会话立即断。装包这类会停掉应用的操作用 WMI 分离进程：exec 里 `Invoke-CimMethod Win32_Process Create` 拉起一个脚本 → 脚本静默安装、写 marker、拉起应用 → 稍后重新 connect（等直连再次就绪）读 marker/版本验证。
+5. **文件写路径受对端工作区白名单约束**（`info.workspaceRoots`/`workspaceStaging`）；要写系统目录就让对端自己的 exec 去下载/写入，而不是经会话硬传。
+6. 跨网装包/改配置前先 `info` 摸清对端环境；操作完成后删除临时脚本与安装包，保持工作区干净。
+7. **审计**：跨网 `remote/device` 与桌面远控都记 A 侧审计元数据（`GET /api/v1/devices/{name}/remote/audit?limit=100` → `{audit:[{ts, actor, sessionId, reqId, op, code, bytes}]}`，不含正文）。
+8. 其余跨网端点一般不用 agent 调：`POST /{name}/remote/clipboard {"sid", "enabled"}` 开关本机剪贴板同步；`/remote/takeover`、`/remote/release`、`/remote/ui-token` 供桌面远控窗口取控制权/界面令牌。
+
 ## 使用边界（务必遵守）
 
-1. **只能操作 overview 列出的已配对设备**。配对（建立新信任）是设备所有者在 a4agent 设备页人工确认的动作——**你没有发起配对的能力，也不要尝试**。
-2. **不要索要凭据**。设备令牌与证书指纹由 a4agent 加密托管，不会出现在任何接口响应中。
-3. **命令会被审计记录**。远程命令在被控端有完整审计（谁、何时、执行了什么），只执行任务所需范围内的命令；`shell=powershell` 时同样如此。
-4. 设备可能离线：调用失败时先重新拉 overview 或对该设备 `ping`，不要盲目重试。
-5. 大文件传输（put/get）自带分块与校验，无需你手写分块逻辑。
-6. **写方向操作受被控端工作空间白名单约束**（put、写/删/建目录/移动）：默认仅 **node 暂存目录**可写。上传的脚本/临时产物先 put 到暂存目录再 exec 执行；需要写入其他位置时，把期望路径告知设备所有者在其被控端 `node.json` 的 `workspace` 键中添加（a4agent 无法也不应远程修改白名单）。
+1. **只能操作 overview 列出的已配对设备**。配对（建立新信任）是设备所有者在 a4agent 设备页人工确认的动作——**你没有发起配对的能力，也不要尝试**。跨网首次信任绑定（`bindingRequired`）同样由所有者确认，不要擅自 `remote/bind`。
+2. **不要索要凭据**。设备令牌与证书指纹由 a4agent 加密托管，不会出现在任何接口响应中。跨网会话的控制码/配对码是「允许被控制」的授权动作，必须由设备持有者提供/确认，不要绕开。
+3. **命令会被审计记录**。远程命令与被控端设备业务（含跨网会话）都有完整审计（谁、何时、执行了什么），只执行任务所需范围内的命令；`shell=powershell` 时同样如此。
+4. 设备可能离线：调用失败时先重新拉 overview 或对该设备 `ping`，不要盲目重试；跨网调用先看 `/remote/status` 的 `sidecar.relay.connected`（建会话）与 `sessions[].direct` / `bulkReady`（传文件），失败按跨网节区分错误码。
+5. 大文件传输（put/get）自带分块与校验，无需你手写分块逻辑（仅同局域网直连可用）；跨网会话的 `fs.upload` 例外：仅打洞直连可用，需按 1MiB 分块（见跨网节）。
+6. **写方向操作受被控端工作空间白名单约束**（put、写/删/建目录/移动）：默认仅 **node 暂存目录**可写。上传的脚本/临时产物先 put 到暂存目录再 exec 执行；需要写入其他位置时，把期望路径告知设备所有者在其被控端 `node.json` 的 `workspace` 键中添加（a4agent 无法也不应远程修改白名单）。跨网会话的可写根用 `info` 的 `workspaceRoots`/`workspaceStaging` 查看。
+7. **不要绕过跨网文件传输的仅直连约束**：不要用 `exec` 长输出、控制面小包 base64 分片等方式把文件字节夹带过中继；直连打不通时按跨网节建议（对端自行下载、同局域网/VPN、自建可直连网络）并如实告知用户。
 
 ## 上传被拒排查（403 SANDBOX_DENIED）
 
@@ -122,4 +191,4 @@ curl -s "$BASE/api/v1/devices/pc-a/job/<job_id>?wait=30"
 
 ## 错误形态
 
-业务失败返回 HTTP 4xx/5xx，`{"detail": {"code": "<错误码>", "message": "<中文描述>"}}`；常见码：`NOT_FOUND`（设备名不存在）、`BAD_REQUEST`（参数错误）、`SANDBOX_DENIED`（写路径越白名单，见上节）、`PAIR_*`（配对相关——你不应触发）。长命令记得用 `job_id` 轮询而不是反复发起。
+业务失败返回 HTTP 4xx/5xx，`{"detail": {"code": "<错误码>", "message": "<中文描述>"}}`；常见码：`NOT_FOUND`（设备名不存在）、`BAD_REQUEST`（参数错误）、`SANDBOX_DENIED`（写路径越白名单，见上节）、`PAIR_*`（配对相关——你不应触发）。跨网补充码：连接阶段 `RELAY_UNREACHABLE` / `RELAY_NOT_CONFIGURED` / `CODE_NOT_FOUND` / `HOST_OFFLINE` / `RATE_LIMITED` / `PAIRING_REQUIRED` / `PAIRING_FAILED` / `HOST_KEY_CHANGED` / `PROTOCOL_MISMATCH` / `HOST_BUSY`；会话与业务 `SESSION_NOT_FOUND` / `SESSION_ENDED`（会话不存在或已结束，重连即可）、`INPUT_LEASE_TAKEN`（输入租约不在本主体）、`PAYLOAD_TOO_LARGE`（单条 args 超 2MiB 或块超 1MiB）、`OP_NOT_ALLOWED`、`ADAPTER_ERROR`、`SIDECAR_UNAVAILABLE`（本机 sidecar 异常）；**文件传输/大块数据直连专用** `DIRECT_REQUIRED`（直连未建立/未打通，仅直连不支持中继兜底）、`DIRECT_LOST`（直连在用过后断开，本会话大块通道作废，重连新会话续传）。`remote/device` 的 `detail.message` 可能是兜底文案，判断以 `detail.code` 为准。长命令记得用 `job_id` 轮询而不是反复发起（跨网是 `op=exec` → `op=job`）。

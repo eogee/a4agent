@@ -75,6 +75,12 @@ pub struct SessionView {
     pub device_id: String,
     pub path: String,
     pub state: String,
+    /// 打洞直连已建立（中继之外的那条路通着）
+    pub direct: bool,
+    /// 大块通道（文件传输）可用：直连已建立且本会话未因直连断开作废过
+    pub bulk_ready: bool,
+    /// 本会话大块通道已在直连断开后作废（需要重新建会话再传文件）
+    pub bulk_broken: bool,
 }
 
 /// 控制权（契约 §3.2）
@@ -409,11 +415,17 @@ impl App {
             .lock()
             .unwrap()
             .values()
-            .map(|s| SessionView {
-                sid: s.sid,
-                device_id: s.device_id.clone(),
-                path: s.path.clone(),
-                state: s.state.lock().unwrap().clone(),
+            .map(|s| {
+                let d = self.svc.direct_state(s.sid);
+                SessionView {
+                    sid: s.sid,
+                    device_id: s.device_id.clone(),
+                    path: s.path.clone(),
+                    state: s.state.lock().unwrap().clone(),
+                    direct: d.is_some_and(|d| d.connected),
+                    bulk_ready: d.is_some_and(|d| d.bulk_ready),
+                    bulk_broken: d.is_some_and(|d| d.bulk_broken),
+                }
             })
             .collect();
         serde_json::json!({

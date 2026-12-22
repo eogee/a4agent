@@ -597,6 +597,10 @@ def _overview_endpoints() -> dict:
         "status": "GET /api/v1/devices/{name}/status（跨设备状态汇报：事件/状态/时间/陈旧标记）",
         "tasks": "GET /api/v1/devices/{name}/tasks?status=&limit=50&offset=0",
         "task_detail": "GET /api/v1/devices/{name}/tasks/{task_id}",
+        "remote_preflight": "GET /api/v1/devices/{name}/remote/status（跨网：看 sidecar.sessions[].direct / bulkReady；首次调用按需拉起本机 sidecar 约 1–3 秒）",
+        "remote_connect": "POST /api/v1/devices/{name}/remote/connect {\"code\", \"pairing\"?, \"clipboardSync\"?}",
+        "remote_device": "POST /api/v1/devices/{name}/remote/device {\"sid\", \"op\", \"args\", \"actor\": \"agent\", \"timeoutMs\"}（跨网设备业务；fs.read/fs.write/fs.upload 仅打洞直连，无直连回 DIRECT_REQUIRED；超时 202 RESULT_UNKNOWN 用同 reqId 重试）",
+        "remote_disconnect": "POST /api/v1/devices/{name}/remote/disconnect {\"sid\"}",
     }
 
 
@@ -672,6 +676,10 @@ def devices_overview():
             "上传的自动化脚本/临时产物建议先 put 到暂存目录再 exec 执行，exec 命令引号逐字透传"
             "（node v0.5.1 起），参数含空格直接写引号即可（B43）。",
             "backend 端口记录于 %APPDATA%\\a4agent\\desktop.json；设备可能离线，调用失败先 ping。",
+            "跨网文件传输（fs.read/fs.write/fs.upload）与大块数据仅支持打洞直连（不走中继兜底）："
+            "先 remote/connect，再轮询 remote/status 到 sidecar.sessions[].direct=true 且 bulkReady=true；"
+            "无直连回 DIRECT_REQUIRED（先等打洞，失败按 10s/30s 重试后放弃），直连在用过大块后断开回 DIRECT_LOST"
+            "（重新 connect 新会话，fs.upload 用 resumeOffset 续传）。跨网 op 的 actor 如实填 agent。",
         ],
     }
 

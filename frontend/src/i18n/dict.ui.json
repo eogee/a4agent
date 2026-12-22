@@ -17,6 +17,8 @@
     "会话不存在或已结束": "Session not found or already ended",
     "会话已被对方结束": "The session was ended by the peer",
     "输入控制权不在当前主体": "Input control is held by another party",
+    "文件传输仅支持打洞直连：直连未建立": "File transfer requires a direct (hole-punched) connection: no direct path yet",
+    "直连已断开，本会话文件传输失效（重连后重试/续传）": "The direct connection dropped; file transfer is unavailable in this session (reconnect, then retry/resume)",
     "结果未知，可按请求编号再查询": "Result unknown; query again by request id",
     "该操作未获授权": "This operation is not authorized",
     "载荷超过通道上限": "Payload exceeds the channel limit",

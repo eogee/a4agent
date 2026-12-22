@@ -225,6 +225,8 @@ pub fn problem_code(p: &Problem) -> &'static str {
             "SESSION_ENDED"
         }
         Problem::SessionEnded | Problem::NoSession => "SESSION_NOT_FOUND",
+        Problem::DirectRequired => "DIRECT_REQUIRED",
+        Problem::DirectLost => "DIRECT_LOST",
         Problem::NoClipboardText => "INTERNAL",
         Problem::Failed { .. } => "INTERNAL",
     }

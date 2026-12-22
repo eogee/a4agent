@@ -16,6 +16,8 @@ const MESSAGES: Record<string, string> = {
   SESSION_NOT_FOUND: "会话不存在或已结束",
   SESSION_ENDED: "会话已被对方结束",
   INPUT_LEASE_TAKEN: "输入控制权不在当前主体",
+  DIRECT_REQUIRED: "文件传输仅支持打洞直连：直连未建立",
+  DIRECT_LOST: "直连已断开，本会话文件传输失效（重连后重试/续传）",
   RESULT_UNKNOWN: "结果未知，可按请求编号再查询",
   OP_NOT_ALLOWED: "该操作未获授权",
   PAYLOAD_TOO_LARGE: "载荷超过通道上限",

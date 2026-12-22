@@ -45,6 +45,10 @@ airhand-sidecar.exe --relay <host:port> [--relay-pin <64hex>] \
 
 - `/control/*`（`Authorization: Bearer <A4AGENT_SIDECAR_TOKEN>`）：
   `GET status`、`POST connect|disconnect|lease|ui-token|ui-token/revoke|device|clipboard`。
+  `GET status` 的 `sessions[]` 带 `direct`（打洞直连已建立）、`bulkReady`（大块通道可发）、`bulkBroken`
+  （本会话大块通道已在直连断开后作废，要重连新会话）。
+  **大块通道（a4agent 扩展：文件传输等）只走打洞直连**：中继上不再开大块流；直连建立后双方在直连上开大块流；
+  直连未建立时发文件传输/大块消息回 `DIRECT_REQUIRED`，直连在发过大块后断开回 `DIRECT_LOST`（不回落中继）。
   业务请求按 `(sid, reqId)` 去重；结果未知返回 202 `RESULT_UNKNOWN`（契约 §1 幂等）。
   - `connect` 体可带 `clipboardSync`（缺省 true）；响应带 `clipboardMode`：`desktop`（本机剪贴板由
     sidecar 同步文本与文件）/ `browser`（剪贴板组件初始化失败的回退态，会话本身不受影响）。
@@ -57,7 +61,8 @@ airhand-sidecar.exe --relay <host:port> [--relay-pin <64hex>] \
 ## 错误码
 
 契约 §5 全部实现；补充码：`RELAY_NOT_CONFIGURED`(409)、`CODE_NOT_FOUND`(404)、`RATE_LIMITED`(429)、
-`HOST_BUSY`(409)、`HOST_OFFLINE`(503)、`SESSION_ENDED`(410)、`BAD_ARGS`(400)、`INTERNAL`(500)、
+`HOST_BUSY`(409)、`HOST_OFFLINE`(503)、`SESSION_ENDED`(410)、`DIRECT_REQUIRED`(409，仅直连的文件传输/大块数据在直连未建立时)、
+`DIRECT_LOST`(409，直连在用过后断开、本会话大块通道作废)、`BAD_ARGS`(400)、`INTERNAL`(500)、
 `ADAPTER_ERROR`（对端适配执行异常）。
 
 ## 安全边界

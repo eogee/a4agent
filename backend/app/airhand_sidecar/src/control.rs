@@ -51,7 +51,7 @@ pub fn status_for(code: &str) -> StatusCode {
         "SESSION_NOT_FOUND" | "CODE_NOT_FOUND" => StatusCode::NOT_FOUND,
         "PAIRING_FAILED" | "OP_NOT_ALLOWED" => StatusCode::FORBIDDEN,
         "PAIRING_REQUIRED" | "PROTOCOL_MISMATCH" | "HOST_KEY_CHANGED" | "INPUT_LEASE_TAKEN"
-        | "HOST_BUSY" => StatusCode::CONFLICT,
+        | "HOST_BUSY" | "DIRECT_REQUIRED" | "DIRECT_LOST" => StatusCode::CONFLICT,
         "RELAY_UNREACHABLE" => StatusCode::BAD_GATEWAY,
         "SIDECAR_UNAVAILABLE" | "HOST_OFFLINE" => StatusCode::SERVICE_UNAVAILABLE,
         "PAYLOAD_TOO_LARGE" => StatusCode::PAYLOAD_TOO_LARGE,
