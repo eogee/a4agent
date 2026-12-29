@@ -1,29 +1,37 @@
-# a4agent v0.8.6（任务产出文件链接与桌面壳体验升级 / per-run output file links & desktop shell upgrades）
+# a4agent v0.8.7（跨网文件传输仅直连与远程桌面光标/输入体验升级 / direct-only cross-network file transfer, remote cursor & input upgrades）
 
 **下载对应平台的安装包 / Download for your platform：**
 
-Windows：a4agent-setup-0.8.6.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
+Windows：a4agent-setup-0.8.7.exe——多端 AI 编程工具管理台 + 本地大模型推理控制台，双击安装（per-user 免管理员；SmartScreen 提示时选「更多信息 → 仍要运行」）
 
-Windows: a4agent-setup-0.8.6.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
+Windows: a4agent-setup-0.8.7.exe — the multi-tool AI coding console with a local LLM inference panel. Double-click to install (per-user, no admin; if SmartScreen prompts, choose "More info → Run anyway").
 
-**v0.8.6 更新内容：**
+**v0.8.7 更新内容：**
 
-任务产出文件链接——无头任务跑完后，任务详情会列出本次运行产出的文件（只记录路径、严格校验位于任务工作目录内、单任务最多 100 条），每条可直接打开或在文件夹中显示；数据来自宿主 hook 的文件事件（安装包内置 a4agent-hook 发射器），并对 pi / codex / zcode / opencode 的引擎输出做兜底适配，OpenCode 没有外部 hook 时从其消息流提取。
+跨网文件传输仅走打洞直连——`fs.read` / `fs.write` / `fs.upload` 以及超过 48 KB 的设备请求与结果、剪贴板内容、光标形状等大块数据，一律只走点对点直连通道，不再回落中继：直连未建立时直接返回 `DIRECT_REQUIRED`，直连用过后断开返回 `DIRECT_LOST`（重新建会话即可续传）；`/remote/status` 新增 `direct` / `bulkReady` / `bulkBroken` 状态供连接前预检。
 
-桌面壳新增自绘标题栏——窗口最顶部一条横栏取代原生标题条：左侧「后退 / 前进」（Alt+←/→ 同效），右侧最小化 / 最大化 / 关闭；拖动、双击最大化与四边四角缩放仍交给系统原生处理，关闭按钮与原来一致转为后台常驻。
+远程桌面远端光标本机自绘——远端光标改由控制端本地图层按原始像素尺寸绘制（突破浏览器 CSS 光标 32px 上限），零延迟跟随本机指针、不再受视频滞后影响；光标形状按槽位缓存宽高与热点，软件光标与离开窗口时自动收起。
 
-侧栏合作推广轮播——菜单正下方新增一条与菜单同宽的广告位，轮播「EOGEE × Qoder 大使邀请礼」「腾讯云新用户上云福利」「知枢」三张；5 秒自动切换、悬停暂停、圆点可点，并按界面语言自动切换中 / 英两套创意图。
+远程桌面输入体验修复——按键/点击前按事件修饰键状态补齐浏览器漏发的 Alt/Ctrl/Shift/Meta 抬起，避免修饰键卡住导致 Alt+A、Ctrl+Alt+A 等串键；IME 组合期间同样转发修饰键抬起；鼠标松开与滚轮事件前补发当前位置，拖动后立即松开或滚轮作用于指针真实所在处。
 
-质量门槛——后端全量 1065 测试通过；前端 TypeScript 类型检查与 vitest（66）通过、i18n 未命中 0；安装包内置文件事件发射器 a4agent-hook.exe 随包分发。
+被控端采集原地恢复——桌面采集短暂中断时在原 D3D 设备上就地重建桌面复制（不重建硬件编码器），避免数秒黑屏/卡顿；`ReleaseFrame` 失败同样纳入恢复/重开判断，设备失效或显示器不在了才回退整路重开。
 
-**What's new in v0.8.6:**
+桌面端启动窗口默认尺寸改为 1200×800。
 
-Per-run output file links — after a headless task finishes, the task detail lists the files produced during that run (paths only, strictly validated to stay inside the task working directory, up to 100 per run), each with open / show-in-folder actions. Events come from the host-hook file emitter shipped in the installer, with fallback adapters for pi / codex / zcode / opencode engine output — OpenCode has no external hook, so its message stream is mined instead.
+质量门槛——后端全量 1065 测试通过；前端 TypeScript 类型检查与 vitest（75）通过、i18n 未命中 0（1467 条）；安装包同步更新内置被控端 host。
 
-A self-drawn title bar for the desktop shell — a single strip at the very top of the window replaces the native caption: back/forward on the left (Alt+←/→ works too) and minimize/maximize/close on the right. Dragging, double-click maximize and edge/corner resizing are handed to the OS, and the close button still hides the app to tray.
+**What's new in v0.8.7:**
 
-Sidebar promo carousel — an ad slot right below the menu, the same width as menu items, rotating "EOGEE × Qoder Ambassador Gift", "Tencent Cloud new-user benefits" and "ZhiShu": 5-second auto-rotation, pause on hover, clickable dots, and Chinese/English creatives that follow the UI language.
+Direct-only cross-network file transfer — `fs.read` / `fs.write` / `fs.upload` as well as device requests/results over 48 KB, clipboard contents and cursor bitmaps now travel exclusively over the peer-to-peer direct channel with no relay fallback: without a direct path they fail with `DIRECT_REQUIRED`, and after a direct path has been used and drops they fail with `DIRECT_LOST` (reconnect a new session to resume). `/remote/status` exposes `direct` / `bulkReady` / `bulkBroken` on each session for preflight.
 
-Quality bar — all 1065 backend tests pass; frontend TypeScript checks and vitest (66) pass, i18n misses 0; the installer bundles the file-event emitter a4agent-hook.exe.
+Locally drawn remote cursor — the remote cursor is now rendered by a local layer on the controller at its native pixel size (breaking the browser's 32px CSS cursor cap), tracking the local pointer with zero latency instead of lagging behind the video; cursor shapes are cached per slot with dimensions and hotspot, and the overlay hides automatically for software cursors or when the pointer leaves the window.
+
+Remote desktop input fixes — before key presses and clicks, the modifier state reported by the event is reconciled against the locally held keys to release Alt/Ctrl/Shift/Meta keyups the browser dropped, preventing stuck modifiers (Alt+A, Ctrl+Alt+A and friends); modifier keyups are also forwarded during IME composition; mouse release and wheel events now carry the current pointer position, so releasing right after a drag or scrolling lands exactly where the pointer is.
+
+In-place capture recovery on the host — when desktop capture is briefly interrupted, the host rebuilds only the desktop duplication on the same D3D device instead of recreating the hardware encoder, avoiding multi-second black frames or stalls; `ReleaseFrame` failures now trigger the same recovery/reopen path, and only a lost device or missing display falls back to a full reopen.
+
+The desktop shell now starts with a 1200×800 window by default.
+
+Quality bar — all 1065 backend tests pass; frontend TypeScript checks and vitest (75) pass with zero i18n misses (1467 entries); the installer ships the updated bundled host.
 
 **源码与说明 / Source and docs：** https://github.com/eogee/a4agent ｜ https://eogee.com/article/83
