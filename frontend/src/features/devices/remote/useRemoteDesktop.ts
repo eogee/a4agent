@@ -10,7 +10,7 @@ import { readAudioEnabled, writeAudioEnabled } from "./audioPref";
 import { AudioOutput, AudioStream, opusSupported, type AudioEnableResult } from "./audioStream";
 import { AvSync } from "./avSync";
 import { remoteErrorText } from "./errors";
-import { parseMediaPacket, type VideoPacket } from "./media";
+import { parseMediaPacket, resolveCursor, type CursorShape, type RemoteCursor, type VideoPacket } from "./media";
 import { nextNoDirectStreak, shouldAbortOfficialRelay } from "./relayGuard";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -30,7 +30,8 @@ export interface DesktopState {
   encoderCodec: string;
   /** encoder 事件序号：每次事件自增，供界面只对"选择之后"的事件做回落判定 */
   encoderSeq: number;
-  cursorCss: string;
+  /** 远端光标：形状 + 可见性（位置由本地 DOM 光标层绘制） */
+  cursor: RemoteCursor;
   errorText: string;
   rejected: { code: string; message: string } | null;
   retrying: boolean;
@@ -57,7 +58,7 @@ const initialState: DesktopState = {
   encoderName: "",
   encoderCodec: "",
   encoderSeq: 0,
-  cursorCss: "default",
+  cursor: { visible: false, url: null, width: 0, height: 0, hotX: 0, hotY: 0 },
   errorText: "",
   rejected: null,
   retrying: false,
@@ -84,7 +85,7 @@ export function useRemoteDesktop(deviceName: string) {
   const sidRef = useRef<number | null>(null);
   const roleRef = useRef<"viewer" | "controller">("viewer");
   const playerRef = useRef<VideoPlayer | null>(null);
-  const cursorSlots = useRef<Map<number, string>>(new Map());
+  const cursorSlots = useRef<Map<number, CursorShape>>(new Map());
   const retryRef = useRef(0);
   const genRef = useRef(0);
   const closedByUser = useRef(false);
@@ -280,18 +281,20 @@ export function useRemoteDesktop(deviceName: string) {
         const img = ctx.createImageData(packet.width, packet.height);
         img.data.set(packet.rgba.subarray(0, img.data.length));
         ctx.putImageData(img, 0, 0);
-        slots.set(packet.slot, canvas.toDataURL("image/png"));
+        slots.set(packet.slot, {
+          url: canvas.toDataURL("image/png"),
+          width: packet.width,
+          height: packet.height,
+          hotX: packet.hotX,
+          hotY: packet.hotY,
+        });
       }
     }
-    const url = slots.get(packet.slot);
-    if (!packet.visible || packet.inFrame) {
-      setState((s) => (s.cursorCss === "none" ? s : { ...s, cursorCss: "none" }));
-      return;
-    }
-    if (url) {
-      const css = `url(${url}) ${packet.hotX} ${packet.hotY}, auto`;
-      setState((s) => (s.cursorCss === css ? s : { ...s, cursorCss: css }));
-    }
+    const shape = slots.get(packet.slot) ?? null;
+    setState((s) => {
+      const next = resolveCursor(s.cursor, packet, shape);
+      return next === s.cursor ? s : { ...s, cursor: next };
+    });
   }, []);
 
   const handleEvent = useCallback(

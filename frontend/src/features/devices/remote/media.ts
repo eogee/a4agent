@@ -27,6 +27,52 @@ export interface CursorPacket {
   rgba?: Uint8Array;
 }
 
+/** 远端光标的界面状态：形状图片来自槽位缓存，位置由控制端本地绘制（DOM 光标层） */
+export interface RemoteCursor {
+  /** 远端光标可见；false 时收起自绘光标、还原本机光标（如游戏隐藏了光标） */
+  visible: boolean;
+  /** 当前形状的 PNG data URL；还没收到任何形状时为 null */
+  url: string | null;
+  width: number;
+  height: number;
+  hotX: number;
+  hotY: number;
+}
+
+/** 一个槽位里的光标形状（由带图像的包生成） */
+export interface CursorShape {
+  url: string;
+  width: number;
+  height: number;
+  hotX: number;
+  hotY: number;
+}
+
+/**
+ * 把一条光标包并入光标状态。
+ * 只认 visible：被控端报"画在画面里"（inFrame，软件光标）时不再收起本地光标——
+ * 视频里的光标滞后一个往返，按它瞄准会偏；本地自绘光标看到的位置就是注入落点。
+ * 形状与热点取自槽位缓存（cachedShape 包只带槽位不带图像）。
+ */
+export function resolveCursor(prev: RemoteCursor, packet: CursorPacket, shape: CursorShape | null): RemoteCursor {
+  const next: RemoteCursor = {
+    visible: packet.visible,
+    url: shape?.url ?? prev.url,
+    width: shape?.width ?? prev.width,
+    height: shape?.height ?? prev.height,
+    hotX: shape?.hotX ?? prev.hotX,
+    hotY: shape?.hotY ?? prev.hotY,
+  };
+  const same =
+    next.visible === prev.visible &&
+    next.url === prev.url &&
+    next.width === prev.width &&
+    next.height === prev.height &&
+    next.hotX === prev.hotX &&
+    next.hotY === prev.hotY;
+  return same ? prev : next;
+}
+
 /** 声音包（kind 3）：头与画面同布局，负载是一个 Opus 包（见 media.rs 的 AudioHeader） */
 export interface AudioPacket {
   kind: 3;

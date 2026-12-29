@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { buttonName, codecString, findNal, normalizePoint, parseMediaPacket } from "./media";
+import {
+  buttonName,
+  codecString,
+  findNal,
+  normalizePoint,
+  parseMediaPacket,
+  resolveCursor,
+  type CursorPacket,
+  type RemoteCursor,
+} from "./media";
 
 function videoPacket(overrides: Partial<{ key: boolean; codec: number; stream: number; seq: number; width: number; height: number; payload: number[] }> = {}) {
   const headerLen = 24;
@@ -158,5 +167,51 @@ describe("geometry and input mapping", () => {
     expect(normalizePoint(100, 1024, square, { x: 100, y: 1024 })).toEqual({ x: 0, y: 0 });
     // 尺寸归零（换流首帧前）不产生 NaN/Infinity
     expect(normalizePoint(10, 10, { width: 0, height: 0 }, { x: 0, y: 0 })).toEqual({ x: 1, y: 1 });
+  });
+});
+
+describe("resolveCursor", () => {
+  const empty: RemoteCursor = { visible: false, url: null, width: 0, height: 0, hotX: 0, hotY: 0 };
+  const shape = { url: "data:image/png;base64,AA", width: 48, height: 48, hotX: 1, hotY: 0 };
+  const packet = (overrides: Partial<CursorPacket> = {}): CursorPacket => ({
+    kind: 2,
+    visible: true,
+    inFrame: false,
+    hasShape: false,
+    cachedShape: false,
+    slot: 1,
+    width: 0,
+    height: 0,
+    hotX: 0,
+    hotY: 0,
+    ...overrides,
+  });
+
+  it("keeps the local cursor while the remote draws it into the frame", () => {
+    // P2：inFrame（视频里带着光标）不再收起本地光标——视频光标滞后一个往返，按它瞄准会偏
+    const next = resolveCursor(empty, packet({ inFrame: true }), shape);
+    expect(next.visible).toBe(true);
+    expect(next.url).toBe(shape.url);
+    expect(next.width).toBe(48);
+    expect(next.hotX).toBe(1);
+  });
+
+  it("reuses the slot shape for cached references", () => {
+    const shown = resolveCursor(empty, packet(), shape);
+    const cached = resolveCursor(shown, packet({ cachedShape: true, slot: 1 }), null);
+    expect(cached.url).toBe(shape.url);
+    expect(cached.width).toBe(48);
+  });
+
+  it("hides on a hidden packet and keeps the shape for the next show", () => {
+    const shown = resolveCursor(empty, packet(), shape);
+    const hidden = resolveCursor(shown, packet({ visible: false }), null);
+    expect(hidden.visible).toBe(false);
+    expect(hidden.url).toBe(shape.url);
+  });
+
+  it("returns the same object when nothing changed", () => {
+    const shown = resolveCursor(empty, packet(), shape);
+    expect(resolveCursor(shown, packet(), shape)).toBe(shown);
   });
 });

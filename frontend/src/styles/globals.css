@@ -272,3 +272,9 @@ input[type="radio"]:disabled {
   opacity: 0.4;
   cursor: default;
 }
+
+/* 远控窗口：远端光标由界面自绘（DOM 光标层），本机光标在整个窗口收起（含按钮等子元素） */
+.remote-cursor-none,
+.remote-cursor-none * {
+  cursor: none !important;
+}

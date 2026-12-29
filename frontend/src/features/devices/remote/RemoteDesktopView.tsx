@@ -17,7 +17,7 @@ import type { DeviceEntry } from "../types";
 import type { RemoteClipboardState, RemoteConnectResult, RemoteTakeoverResult } from "./apiTypes";
 import { readClipboardSyncPref, writeClipboardSyncPref } from "./clipboardPref";
 import { remoteErrorText } from "./errors";
-import { shouldSwallowPasteKey, mouseUpEvents } from "./input";
+import { isModifierCode, shouldSwallowPasteKey, staleModifierCodes, mouseUpEvents } from "./input";
 import { buttonName, normalizePoint } from "./media";
 import { qualityChanged, resolveCodec, resolveMaxShort, type CodecMode, type QualityTarget, type ResolutionMode } from "./resolution";
 import { useRemoteDesktop } from "./useRemoteDesktop";
@@ -48,6 +48,11 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
   // 已转发给对端的按键/按钮集合：断线、焦点被本地控件接走、指针取消时据此配平释放
   const pressedKeys = useRef<Set<string>>(new Set());
   const pressedButtons = useRef<Set<string>>(new Set());
+  // 远端光标用 DOM 光标层本地绘制：形状原样放大（大光标不受浏览器 CSS 光标 32px 上限压缩），
+  // 位置零延迟跟随指针；有指针位置后才显示，离开窗口就收起
+  const cursorLayerRef = useRef<HTMLImageElement | null>(null);
+  const cursorAtRef = useRef<{ x: number; y: number } | null>(null);
+  const [cursorOnScreen, setCursorOnScreen] = useState(false);
   const [fitMode, setFitMode] = useState<"contain" | "actual">("contain");
   const [fps, setFps] = useState("60");
   const [bitrate, setBitrate] = useState("14000");
@@ -124,6 +129,30 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     const timer = window.setTimeout(focusHiddenInput, 0);
     return () => window.clearTimeout(timer);
   }, [focusHiddenInput]);
+
+  // 远端光标：可见且有形状时绘制自绘光标层，“看到的光标”即注入落点（不随视频里的滞后光标走）
+  const cursorVisible = state.phase === "live" && state.cursor.visible && state.cursor.url !== null;
+
+  const placeCursorLayer = useCallback(() => {
+    const img = cursorLayerRef.current;
+    const at = cursorAtRef.current;
+    if (!img || !at) return;
+    img.style.transform = `translate3d(${at.x - state.cursor.hotX}px, ${at.y - state.cursor.hotY}px, 0)`;
+  }, [state.cursor.hotX, state.cursor.hotY]);
+
+  // 形状/热点/可见性变化后按当前指针位置重新落位（指针不动时形状也可能变）
+  useEffect(() => {
+    placeCursorLayer();
+  }, [placeCursorLayer, cursorVisible, state.cursor.url]);
+
+  const trackCursor = useCallback(
+    (event: { clientX: number; clientY: number }) => {
+      cursorAtRef.current = { x: event.clientX, y: event.clientY };
+      if (!cursorOnScreen) setCursorOnScreen(true);
+      placeCursorLayer();
+    },
+    [cursorOnScreen, placeCursorLayer],
+  );
 
   // 画面尺寸由 CSS 约束：canvas 是替换元素，max-width/max-height 同时生效时保持固有比例。
   // 全屏一律按"适应窗口"铺满整个屏幕（远端桌面含任务栏完整可见），退出后恢复用户选择。
@@ -281,6 +310,19 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     [desktop],
   );
 
+  // 浏览器漏发修饰键 keyup 时（Alt 窗口菜单、IME 组合中），被控端会一直按着 Alt/Ctrl：
+  // 之后按 A 变 Alt+A（微信截图）、Ctrl+A 变 Ctrl+Alt+A（QQ 截图）。用事件自带的修饰键
+  // 状态校对本地镜像，把漏掉的抬起补发出去（任何一次按键/点击都会自愈）
+  const healStaleModifiers = useCallback(
+    (event: { altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => {
+      for (const code of staleModifierCodes(pressedKeys.current, event)) {
+        pressedKeys.current.delete(code);
+        sendKey(code, false);
+      }
+    },
+    [sendKey],
+  );
+
   useEffect(() => {
     const isFormTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -310,12 +352,14 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       }
       if (["F5", "F11", "F12"].includes(event.key)) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && ["I", "J", "C"].includes(event.key.toUpperCase())) return;
+      healStaleModifiers(event);
       event.preventDefault();
       pressedKeys.current.add(event.code);
       sendKey(event.code, true);
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // 修饰键的抬起必须转发：组合输入结束（isComposing）时吞掉会把 Alt/Ctrl 留在对端按着
+      if (event.isComposing && !isModifierCode(event.code)) return;
       if (isFormTarget(event.target)) {
         // 焦点被本地表单控件接走时 keyup 会被拦下：此前转发过的按下键无法逐键配平，
         // 整组释放一次，避免对端残留按住状态（与 window blur 的 releaseAll 同一兜底）
@@ -344,7 +388,7 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll, syncEnabled]);
+  }, [close, sendKey, exitNativeFullscreen, desktop.sendReleaseAll, syncEnabled, healStaleModifiers]);
 
   // 断线/被对端结束/角色切换：清空本地按下镜像。按键的物理释放由 host 侧兜底
   // （sidecar 在 UI WS 结束时发 ReleaseAll，见 phase6_input_edges.md 第 6 项）
@@ -396,6 +440,8 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     focusHiddenInput();
     const name = buttonName(event.button);
     if (!name || state.role !== "controller") return;
+    // 点击前先自愈漏掉的修饰键抬起：避免 Alt 卡住时单击变成 Alt+单击
+    healStaleModifiers(event);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -420,7 +466,12 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     const name = buttonName(event.button);
     // 只抬起本画布按下过的按钮；窗口兜底（指针移出画布、capture 失败）见下方 effect
     if (!name || !pressedButtons.current.delete(name)) return;
-    desktop.sendInput([{ type: "mouseButton", button: name, down: false }]);
+    // 带上当前位置：拖动后立刻松开时，抬起落在指针真正所在处（不依赖上一帧 move 的落点）
+    const p = point(event);
+    desktop.sendInput([
+      { type: "mouseMove", x: p.x, y: p.y, stream: 0 },
+      { type: "mouseButton", button: name, down: false },
+    ]);
   };
 
   // 指针取消 / 捕获丢失 / 在画布外抬起：统一释放已按下按钮，避免对端鼠标“粘住”
@@ -437,7 +488,12 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
     if (state.role !== "controller") return;
     event.preventDefault();
     const dy = event.deltaY > 0 ? -120 : 120;
-    desktop.sendInput([{ type: "wheel", dx: 0, dy }]);
+    // 带上当前位置：滚轮在被控端作用于光标所在处，不能沿用上一帧 move 的落点
+    const p = point(event);
+    desktop.sendInput([
+      { type: "mouseMove", x: p.x, y: p.y, stream: 0 },
+      { type: "wheel", dx: 0, dy },
+    ]);
   };
 
   const takeover = async () => {
@@ -575,7 +631,13 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
         }
         focusHiddenInput();
       }}
-      className="flex h-[100dvh] w-screen flex-col gap-0 bg-card p-0 text-foreground"
+      // 光标层跟随整个窗口内的指针（含黑边、顶栏与状态栏），不只画布
+      onPointerMove={trackCursor}
+      onPointerLeave={() => setCursorOnScreen(false)}
+      className={cn(
+        "relative flex h-[100dvh] w-screen flex-col gap-0 bg-card p-0 text-foreground",
+        cursorVisible && "remote-cursor-none",
+      )}
     >
         {fullscreen ? null : (
         <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
@@ -781,7 +843,6 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
               tabIndex={0}
               style={{
                 ...canvasStyle,
-                cursor: state.cursorCss,
                 touchAction: "none",
               }}
               className={cn("bg-black outline-none", contain ? "" : "m-auto")}
@@ -893,6 +954,22 @@ export function RemoteDesktopView({ device, session, onExit }: Props) {
           <span>{fmt("设备 {0}", device.name)}</span>
         </footer>
         )}
+
+        {cursorVisible && state.cursor.url ? (
+          <img
+            ref={cursorLayerRef}
+            src={state.cursor.url}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none fixed top-0 left-0 z-[70] select-none"
+            style={{
+              display: cursorOnScreen ? "block" : "none",
+              width: state.cursor.width || undefined,
+              height: state.cursor.height || undefined,
+            }}
+          />
+        ) : null}
     </div>
   );
 }

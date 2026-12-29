@@ -8,6 +8,42 @@ export interface KeyLike {
   shiftKey: boolean;
 }
 
+/** 键/指针事件都带的修饰键状态 */
+export interface ModifierState {
+  altKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+}
+
+const MODIFIER_GROUPS: Array<{ codes: string[]; held: (e: ModifierState) => boolean }> = [
+  { codes: ["AltLeft", "AltRight"], held: (e) => e.altKey },
+  { codes: ["ControlLeft", "ControlRight"], held: (e) => e.ctrlKey },
+  { codes: ["ShiftLeft", "ShiftRight"], held: (e) => e.shiftKey },
+  { codes: ["MetaLeft", "MetaRight", "OSLeft", "OSRight"], held: (e) => e.metaKey },
+];
+
+export function isModifierCode(code: string): boolean {
+  return MODIFIER_GROUPS.some((g) => g.codes.includes(code));
+}
+
+/**
+ * 浏览器漏发修饰键 keyup（Alt 触发窗口菜单、IME 组合中等场景）会让被控端一直按着 Alt/Ctrl：
+ * 之后按 A 变成 Alt+A（微信截图），Ctrl+A 变成 Ctrl+Alt+A（QQ 截图）。
+ * 每次按键/点击前用事件自带的修饰键状态校对本地镜像，返回"镜像里按着、实际已松开"的键码，
+ * 调用方对这些键补发抬起。
+ */
+export function staleModifierCodes(pressed: ReadonlySet<string>, event: ModifierState): string[] {
+  const stale: string[] = [];
+  for (const group of MODIFIER_GROUPS) {
+    if (group.held(event)) continue;
+    for (const code of group.codes) {
+      if (pressed.has(code)) stale.push(code);
+    }
+  }
+  return stale;
+}
+
 /**
  * 本地剪贴板粘贴键（Ctrl/Cmd+V、Shift+Insert）。
  * 剪贴板同步关闭时这类物理键不转发给对端：否则对端先执行「远端剪贴板粘贴」，随后又收到

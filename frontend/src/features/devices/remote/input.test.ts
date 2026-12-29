@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isPasteShortcut, mouseUpEvents, shouldSwallowPasteKey } from "./input";
+import { isModifierCode, isPasteShortcut, mouseUpEvents, shouldSwallowPasteKey, staleModifierCodes } from "./input";
 
 function key(code: string, over: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) {
   return { code, ctrlKey: false, metaKey: false, shiftKey: false, ...over };
@@ -54,5 +54,45 @@ describe("pointer release events (G3)", () => {
       { type: "mouseButton", button: "right", down: false },
     ]);
     expect(mouseUpEvents([])).toEqual([]);
+  });
+});
+
+describe("stale modifier healing (G7)", () => {
+  const mods = (over: Partial<{ altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ...over,
+  });
+
+  it("reports Alt as stale when the browser says it is no longer held", () => {
+    // Alt 卡住时按 Ctrl+A：事件 altKey=false，镜像里 AltLeft 还按着 → 必须先补发 Alt 抬起
+    const pressed = new Set(["AltLeft", "KeyA"]);
+    expect(staleModifierCodes(pressed, mods({ ctrlKey: true }))).toEqual(["AltLeft"]);
+  });
+
+  it("keeps modifiers that the event still reports as held", () => {
+    const pressed = new Set(["AltLeft", "ControlLeft", "ShiftLeft"]);
+    expect(staleModifierCodes(pressed, mods({ altKey: true, ctrlKey: true, shiftKey: true }))).toEqual([]);
+    expect(staleModifierCodes(pressed, mods())).toEqual(["AltLeft", "ControlLeft", "ShiftLeft"]);
+  });
+
+  it("recognises every side of the modifier keys", () => {
+    expect(staleModifierCodes(new Set(["AltRight"]), mods())).toEqual(["AltRight"]);
+    expect(staleModifierCodes(new Set(["MetaLeft"]), mods())).toEqual(["MetaLeft"]);
+    expect(staleModifierCodes(new Set(["OSRight"]), mods())).toEqual(["OSRight"]);
+  });
+
+  it("ignores non-modifier keys in the mirror", () => {
+    expect(staleModifierCodes(new Set(["KeyA", "F1"]), mods())).toEqual([]);
+  });
+
+  it("classifies modifier codes for the keyup bypass", () => {
+    for (const code of ["AltLeft", "AltRight", "ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight", "OSLeft", "OSRight"]) {
+      expect(isModifierCode(code)).toBe(true);
+    }
+    expect(isModifierCode("KeyA")).toBe(false);
+    expect(isModifierCode("Escape")).toBe(false);
   });
 });
